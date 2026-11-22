@@ -7,8 +7,8 @@ WORKDIR /app
 
 COPY package*.json ./
 
-# Fast, deterministic installation of all deps
-RUN npm ci
+# Install all deps
+RUN npm install
 
 COPY . .
 
@@ -26,7 +26,7 @@ ENV NODE_ENV=production
 COPY package*.json ./
 
 # Install production-only dependencies
-RUN npm ci --omit=dev
+RUN npm install --omit=dev
 
 COPY --chown=node:node --from=builder /app/dist ./dist
 

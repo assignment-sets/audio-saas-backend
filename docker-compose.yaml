@@ -10,13 +10,17 @@ services:
       POSTGRES_DB: postgres
     ports:
       - '5432:5432'
+    volumes:
+      - pg_data:/var/lib/postgresql/data
 
-  redis:
+  queue-redis:
     image: redis:7-alpine
-    container_name: audio-saas-redis
+    container_name: audio-saas-queue-redis
     restart: 'no'
     ports:
       - '6379:6379'
+    volumes:
+      - queue_redis_data:/data
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 3s
@@ -30,6 +34,8 @@ services:
     restart: 'no'
     ports:
       - '6380:6379'
+    volumes:
+      - engagement_redis_data:/data
 
   rate-limit-redis:
     image: redis:7-alpine
@@ -37,6 +43,8 @@ services:
     restart: 'no'
     ports:
       - '6381:6379'
+    volumes:
+      - rate_limit_redis_data:/data
 
   caching-redis:
     image: redis:7-alpine
@@ -44,6 +52,8 @@ services:
     restart: 'no'
     ports:
       - '6382:6379'
+    volumes:
+      - caching_redis_data:/data
 
   engagement-bg-svc:
     container_name: engagement-bg-svc
@@ -66,7 +76,7 @@ services:
     container_name: audio-transcoding-svc
     image: audiosass-transcoding-svc
     depends_on:
-      redis:
+      queue-redis:
         condition: service_healthy
     build:
       context: ./audio-processing-container
@@ -114,3 +124,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+
+volumes:
+  pg_data:
+  queue_redis_data:
+  engagement_redis_data:
+  rate_limit_redis_data:
+  caching_redis_data:
