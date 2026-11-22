@@ -56,6 +56,24 @@ export const envSchema = z.object({
   STRIPE_SUCCESS_URL: z.string().url().default('http://localhost:5173/'),
   STRIPE_CANCEL_URL: z.string().url().default('http://localhost:5173/'),
 
+  // Centralized Observability & Logging Controls (observability.env)
+  OBS_TELEMETRY_ENABLED: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(false),
+  OBS_LOG_SHIPPING_ENABLED: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(false),
+  LOG_ENABLED: z
+    .string()
+    .transform((val) => val !== 'false')
+    .default(true),
+  LOG_LEVEL: z
+    .enum(['silent', 'error', 'warn', 'info', 'debug'])
+    .default('info'),
+  LOG_FORMAT: z.enum(['compact', 'pretty', 'json']).default('pretty'),
+
   DD_TRACE_ENABLED: z
     .string()
     .transform((val) => val === 'true')

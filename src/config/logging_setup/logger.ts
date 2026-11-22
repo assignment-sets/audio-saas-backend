@@ -2,25 +2,42 @@
 import pino from 'pino';
 import { env } from '../env_setup/env';
 
-const isProd = env.NODE_ENV === 'production';
 const isTest = env.NODE_ENV === 'test';
 
-export const logger = pino({
-  // If it's test, kill logs completely. Otherwise, prod gets info, dev gets debug.
-  level: isTest ? 'silent' : isProd ? 'info' : 'debug',
+const level = isTest || !env.LOG_ENABLED ? 'silent' : env.LOG_LEVEL;
 
-  // Pretty logs in dev, skip formatting in test/prod
-  transport:
-    !isProd && !isTest
-      ? {
-          target: 'pino-pretty',
-          options: {
-            colorize: true,
-            translateTime: 'HH:MM:ss',
-            ignore: 'pid,hostname',
-          },
-        }
-      : undefined,
+const getTransport = () => {
+  if (isTest || !env.LOG_ENABLED || env.LOG_FORMAT === 'json') {
+    return undefined;
+  }
+
+  if (env.LOG_FORMAT === 'compact') {
+    return {
+      target: 'pino-pretty',
+      options: {
+        colorize: true,
+        singleLine: true,
+        ignore: 'pid,hostname,time,service',
+      },
+    };
+  }
+
+  return {
+    target: 'pino-pretty',
+    options: {
+      colorize: true,
+      translateTime: 'HH:MM:ss',
+      ignore: 'pid,hostname',
+    },
+  };
+};
+
+export const logger = pino({
+  // If it's test or logging is disabled, silence logs completely.
+  level,
+
+  // Format according to centralized LOG_FORMAT (compact | pretty | json)
+  transport: getTransport(),
 
   base: {
     service: 'api',

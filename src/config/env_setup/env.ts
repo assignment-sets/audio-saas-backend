@@ -14,7 +14,13 @@ dotenv.config({
   quiet: isTest,
 });
 
-// 3. Load the default .env file to fill in any shared variables or missing gaps
+// 3. Load centralized observability & logging controls
+dotenv.config({
+  path: path.resolve(process.cwd(), 'observability.env'),
+  quiet: isTest,
+});
+
+// 4. Load the default .env file to fill in any shared variables or missing gaps
 dotenv.config({ path: path.resolve(process.cwd(), '.env'), quiet: isTest });
 
 // 4. Parse and freeze variables against your Zod schema.
