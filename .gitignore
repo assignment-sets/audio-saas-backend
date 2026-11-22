@@ -50,3 +50,6 @@ planning/
 
 # Test coverage artifacts
 coverage/
+
+# Local TODOs
+TODO.md
