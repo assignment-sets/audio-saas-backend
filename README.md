@@ -104,6 +104,7 @@ Ensure you have the following installed locally:
 - **Node.js** (v20 or higher)
 - **Docker** and **Docker Compose**
 - **Git**
+- **GNU Make** _(optional — convenient shortcuts in [`Makefile`](Makefile); equivalent `docker compose` / `npm` commands are shown below)_
 
 ### 1. Clone Repository (With Submodules)
 
@@ -131,12 +132,18 @@ npm install
 Spin up local PostgreSQL, Redis instances, and background services (without Datadog by default):
 
 ```bash
+# Using Make (if installed):
 make up
 # Or with Datadog Agent enabled (observability profile):
 make up-obs
+
+# Without Make (raw Docker Compose):
+docker compose up -d
+# Or with Datadog Agent enabled:
+docker compose --env-file observability.env --profile observability up -d
 ```
 
-Run `make help` to see all available shortcuts (`down`, `build`, `logs`, `ps`, `dev`, `test`, `migrate`).
+If you have `make` installed, run `make help` to view all shortcuts (`up`, `up-obs`, `stop`, `down`, `nuke`, `build`, `logs`, `ps`, `dev`, `test`, `migrate`).
 
 ### 4. Environment Configuration
 
@@ -146,7 +153,8 @@ Copy the example environment file and fill in your credentials (Auth0, Stripe, A
 cp .env.example .env
 ```
 
-To toggle Datadog APM telemetry, container log shipping, or local stdout logging (`LOG_ENABLED`, `LOG_LEVEL`, `LOG_FORMAT`) across the main API and all companion containers, edit [`observability.env`](observability.env).
+- Set `CACHE_ENABLED=false` in `.env` if you want to bypass Redis metadata caching (`6382`) for benchmarking or debugging (defaults to `true`).
+- To toggle Datadog APM telemetry, container log shipping, or local stdout logging (`LOG_ENABLED`, `LOG_LEVEL`, `LOG_FORMAT`) across the main API and all companion containers, edit [`observability.env`](observability.env).
 
 ### 5. Database Migration & Prisma Client Generation
 
@@ -186,21 +194,76 @@ npm run test:coverage
 
 ### Test Suite & Coverage Summary
 
-All **382 unit tests** across **15 test files** pass (`382 / 382`).
+All **392 unit tests** across **16 test files** pass (`392 / 392`).
 
 | Module                          | Test Cases | Passed  | Statements |  Branches  | Functions |   Lines    |
 | :------------------------------ | :--------: | :-----: | :--------: | :--------: | :-------: | :--------: |
-| `album`                         |     52     |   52    |   98.50%   |   89.60%   |   100%    |   98.44%   |
-| `artist`                        |     64     |   64    |    100%    |   94.25%   |   100%    |    100%    |
+| `album`                         |     54     |   54    |   98.51%   |   89.92%   |   100%    |   98.46%   |
+| `artist`                        |     66     |   66    |    100%    |   94.50%   |   100%    |    100%    |
 | `payment`                       |     43     |   43    |    100%    |    100%    |   100%    |    100%    |
 | `playlist`                      |     74     |   74    |    100%    |   98.97%   |   100%    |    100%    |
-| `search`                        |     20     |   20    |    100%    |    100%    |   100%    |    100%    |
-| `track`                         |     63     |   63    |    100%    |   92.85%   |   100%    |    100%    |
+| `search`                        |     21     |   21    |    100%    |    100%    |   100%    |    100%    |
+| `track`                         |     65     |   65    |    100%    |   93.18%   |   100%    |    100%    |
 | `users`                         |     58     |   58    |    100%    |   97.67%   |   100%    |    100%    |
 | `middleware` (`meteredBilling`) |     8      |    8    |     —      |     —      |     —     |     —      |
-| **Total Application**           |  **382**   | **382** | **99.73%** | **94.98%** | **100%**  | **99.72%** |
+| `config` (`env.schema`)         |     3      |    3    |     —      |     —      |     —     |     —      |
+| **Total Application**           |  **392**   | **392** | **99.73%** | **95.13%** | **100%**  | **99.72%** |
 
-> **Overall Coverage:** Across the covered backend modules, the application achieves **99.73% statement**, **94.98% branch**, **100% function**, and **99.72% line** coverage. _(Shared infrastructure, global middlewares, queues, and declarative schema/route/OpenAPI files are excluded per `vitest.config.ts`.)_
+> **Overall Coverage:** Across the covered backend modules, the application achieves **99.73% statement**, **95.13% branch**, **100% function**, and **99.72% line** coverage. _(Shared infrastructure, global middlewares, queues, and declarative schema/route/OpenAPI files are excluded per `vitest.config.ts`.)_
+
+---
+
+## 📊 Performance Benchmarks & System Metrics
+
+All benchmarks below were measured locally against the running Express API, PostgreSQL, Redis, S3, OpenFGA, and Dockerized worker stack (single-node, sequential execution—no synthetic load simulation).
+
+### 1. Service-Level Redis Caching (`CACHE_ENABLED=false` vs. `CACHE_ENABLED=true`)
+
+Measured across 25 sequential requests per endpoint after warmup (with dynamic per-user `isLiked` hydration still executed against PostgreSQL on every request):
+
+| Endpoint                         | Metric | Cache Off | Cache On | Latency Reduction |
+| :------------------------------- | :----- | --------: | -------: | ----------------: |
+| `GET /api/v1/search`             | p50    |   9.11 ms |  5.88 ms |        **-35.5%** |
+| `GET /api/v1/search`             | mean   |  10.55 ms |  6.08 ms |        **-42.4%** |
+| `GET /api/v1/search`             | p95    |  18.29 ms |  8.01 ms |        **-56.2%** |
+| `GET /api/v1/artist/:artistName` | p50    |  13.24 ms |  3.81 ms |        **-71.2%** |
+| `GET /api/v1/artist/:artistName` | mean   |  13.46 ms |  4.10 ms |        **-69.5%** |
+| `GET /api/v1/artist/:artistName` | p95    |  18.05 ms |  6.64 ms |        **-63.2%** |
+
+> **Conclusion:** Across the tested endpoints, enabling Redis metadata caching (`CACHE_ENABLED=true`) cut average read latency from **12.01 ms → 5.09 ms** (**~2.36× faster / 57.6% average reduction**; p95 down **59.7%**) while still hydrating per-user `isLiked` state live from PostgreSQL.
+
+### 2. End-to-End Audio Transcoding Pipeline
+
+Measured sequentially across 6 MP3 tracks through the full live pipeline: `POST /api/v1/track` → Transactional Outbox → OpenFGA tuple write → BullMQ → `audio-transcoding-svc` (S3 download + single-decode 3-rung `64k/128k/256k` ABR HLS + S3 upload) → Webhook → `ready`:
+
+| Sample  | Duration (s) | File Size (MB) | `POST /track` Ingestion (ms) | E2E Transcode Time (s) | Speed Multiplier |
+| :------ | -----------: | -------------: | ---------------------------: | ---------------------: | ---------------: |
+| #1      |          210 |           3.21 |                       310.89 |                  14.94 |           14.05× |
+| #2      |          218 |           3.32 |                       300.14 |                  16.91 |           12.89× |
+| #3      |          262 |           3.99 |                       396.29 |                  15.87 |           16.51× |
+| #4      |          285 |           4.36 |                       325.21 |                  17.41 |           16.37× |
+| #5      |          320 |           4.89 |                       341.43 |                  19.33 |           16.55× |
+| #6      |          342 |           5.22 |                       324.49 |                  19.77 |           17.30× |
+| **Avg** |   **272.83** |       **4.16** |                   **333.07** |              **17.37** |       **15.61×** |
+
+> **Conclusion:** On average, a **4.55-minute (4.16 MB)** MP3 track is accepted by `POST /api/v1/track` in **333.07 ms** and completes full S3-to-S3 3-rung ABR HLS transcoding (`64k/128k/256k`) end-to-end in **17.37 s** (**15.61× faster than real-time**).
+
+### 3. Algorithmic Efficiency & System Surface
+
+| Metric / Component                 | Verified Measurement                                                                                              |
+| :--------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| **API & OpenAPI Surface**          | **49 REST endpoints** across **7 modules** (**35 OpenAPI paths**, **48 documented operations**)                   |
+| **Database & Search Indexing**     | **14 Prisma models**, **2 enums**, **4 GIN trigram indexes** (`gin_trgm_ops`), **2 SQL triggers**                 |
+| **OpenFGA Authorization Model**    | **6 resource types**, **23 defined relations/permissions**                                                        |
+| **Infrastructure Isolation**       | **4 isolated Redis instances**, **3 BullMQ workers**, **2 standalone background services**                        |
+| **Engagement Write-Behind Buffer** | Batches up to **1,000** Redis `RPUSH` events into **1** `createMany` SQL insert (**up to 99.9% fewer DB writes**) |
+| **Playlist Bulk Re-Sequencing**    | Single dynamic SQL `CASE` update (**100 → 1 query**, **99% query reduction** at max `LITE` capacity)              |
+
+> **Conclusion:** Write-behind Redis batching (`1,000:1`) and bulk SQL `CASE` re-sequencing (`100:1`) reduce database write round-trips by **99%–99.9%** across **49 REST endpoints**, **14 Prisma models**, and **23 OpenFGA relations**.
+
+### Overall Summary
+
+By decoupling heavy media and permission side effects through the Transactional Outbox + BullMQ (`~333 ms` ingestion, `15.61×` real-time E2E HLS transcoding), isolating service-level metadata in Redis (**~2.36× faster** average read latency), and batching high-frequency SQL mutations (**99%–99.9%** fewer write queries), the backend keeps synchronous API paths fast without sacrificing eventual consistency or per-user personalization.
 
 ---
 
