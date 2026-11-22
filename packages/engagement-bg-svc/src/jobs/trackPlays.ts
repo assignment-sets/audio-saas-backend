@@ -1,4 +1,5 @@
 import { redis } from '../../lib/redis.js';
+import { logger } from '../../lib/logger.js';
 
 const BATCH_SIZE = parseInt(process.env.BATCH_SIZE || '1000', 10);
 const WEBHOOK_URL = process.env.WEBHOOK_URL;
@@ -13,7 +14,7 @@ export interface TrackPlayEvent {
 
 export async function processTrackPlays(): Promise<void> {
   if (!WEBHOOK_URL) {
-    console.error('Error: WEBHOOK_URL environment variable is not defined.');
+    logger.error('Error: WEBHOOK_URL environment variable is not defined.');
     return;
   }
 
@@ -28,7 +29,7 @@ export async function processTrackPlays(): Promise<void> {
       return;
     }
 
-    console.log(`Processing batch of ${rawPlays.length} track plays...`);
+    logger.info(`Processing batch of ${rawPlays.length} track plays...`);
 
     // 2. Parse payload items
     const plays: TrackPlayEvent[] = rawPlays.map((item: string) =>
@@ -58,10 +59,10 @@ export async function processTrackPlays(): Promise<void> {
     // 4. LTRIM to remove only the processed elements.
     // Trimming starting from index rawPlays.length keeps all elements from rawPlays.length onwards.
     await redis.ltrim('engagement:track-plays', rawPlays.length, -1);
-    console.log(
+    logger.info(
       `Successfully completed batch of ${rawPlays.length} track plays.`,
     );
   } catch (error: any) {
-    console.error('Failed to process track plays batch:', error.message);
+    logger.error('Failed to process track plays batch:', error.message);
   }
 }

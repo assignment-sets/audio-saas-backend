@@ -1,6 +1,13 @@
+import dotenv from 'dotenv';
+import path from 'path';
+dotenv.config({ path: path.resolve(process.cwd(), '../../observability.env') });
+dotenv.config();
+
 import tracer from 'dd-trace';
 
-const isTraceEnabled = process.env.DD_TRACE_ENABLED === 'true';
+const isTraceEnabled =
+  process.env.OBS_TELEMETRY_ENABLED === 'true' ||
+  process.env.DD_TRACE_ENABLED === 'true';
 
 if (isTraceEnabled) {
   tracer.init({
