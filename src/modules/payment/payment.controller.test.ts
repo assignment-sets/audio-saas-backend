@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../../app';
 import * as paymentService from './payment.service';
 import { stripe } from '../../lib/stripe';
+import { env } from '../../config/env_setup/env';
 
 vi.mock('./payment.service', () => ({
   createCheckoutSession: vi.fn(),
@@ -33,7 +34,15 @@ describe('PaymentController Integration Tests', () => {
       expect(response.status).toBe(400);
     });
 
-    it('should create checkout session successfully (200)', async () => {
+    it('should fail validation (400) if subscription tier is missing', async () => {
+      const response = await request(app)
+        .post('/api/v1/payment/checkout')
+        .send({});
+
+      expect(response.status).toBe(400);
+    });
+
+    it('should create checkout session successfully for PRO tier (200)', async () => {
       vi.mocked(paymentService.createCheckoutSession).mockResolvedValueOnce(
         'https://checkout.url',
       );
@@ -48,6 +57,32 @@ describe('PaymentController Integration Tests', () => {
         'test-user-id',
         'PRO',
       );
+    });
+
+    it('should create checkout session successfully for LITE tier (200)', async () => {
+      vi.mocked(paymentService.createCheckoutSession).mockResolvedValueOnce(
+        'https://checkout.lite.url',
+      );
+
+      const response = await request(app)
+        .post('/api/v1/payment/checkout')
+        .send({ tier: 'LITE' });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ url: 'https://checkout.lite.url' });
+      expect(paymentService.createCheckoutSession).toHaveBeenCalledWith(
+        'test-user-id',
+        'LITE',
+      );
+    });
+
+    it('should return 401 when unauthenticated', async () => {
+      const response = await request(app)
+        .post('/api/v1/payment/checkout')
+        .set('x-test-unauthenticated', 'true')
+        .send({ tier: 'PRO' });
+
+      expect(response.status).toBe(401);
     });
   });
 
@@ -92,6 +127,41 @@ describe('PaymentController Integration Tests', () => {
         .send({ id: 'evt_123' });
 
       expect(response.status).toBe(400);
+    });
+
+    it('should return 500 if STRIPE_WEBHOOK_SECRET is not configured', async () => {
+      const originalSecret = env.STRIPE_WEBHOOK_SECRET;
+      (env as any).STRIPE_WEBHOOK_SECRET = undefined;
+
+      try {
+        const response = await request(app)
+          .post('/api/v1/payment/webhook')
+          .set('stripe-signature', 't=123,v1=abc')
+          .send({ id: 'evt_123' });
+
+        expect(response.status).toBe(500);
+        expect(response.body).toEqual({
+          error: 'Webhook secret not configured',
+        });
+        expect(stripe.webhooks.constructEvent).not.toHaveBeenCalled();
+      } finally {
+        (env as any).STRIPE_WEBHOOK_SECRET = originalSecret;
+      }
+    });
+
+    it('should return 400 if webhook signature verification fails', async () => {
+      vi.mocked(stripe.webhooks.constructEvent).mockImplementationOnce(() => {
+        throw new Error('Invalid signature');
+      });
+
+      const response = await request(app)
+        .post('/api/v1/payment/webhook')
+        .set('stripe-signature', 't=123,v1=bad')
+        .send({ id: 'evt_123' });
+
+      expect(response.status).toBe(400);
+      expect(response.text).toBe('Webhook Error: Invalid signature');
+      expect(paymentService.processWebhookEvent).not.toHaveBeenCalled();
     });
 
     it('should process verified webhook events successfully (200)', async () => {

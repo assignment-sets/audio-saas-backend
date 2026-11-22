@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import crypto from 'crypto';
 import * as userService from './user.service';
 import { UserTier } from './user.service';
 import { prisma } from '../../lib/prisma';
@@ -63,6 +64,44 @@ describe('UserService Unit Tests', () => {
       } as any;
       expect(userService.getUserTier([activeLiteSub])).toBe(UserTier.LITE);
     });
+
+    it('should recognize trialing subscriptions as active', () => {
+      const trialingProSub = {
+        id: 'sub_1',
+        status: 'trialing',
+        currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(),
+        stripePriceId: 'price_pro',
+      } as any;
+      expect(userService.getUserTier([trialingProSub])).toBe(UserTier.PRO);
+    });
+
+    it('should return FREE when active subscription has an unrecognized price id', () => {
+      const unknownSub = {
+        id: 'sub_1',
+        status: 'active',
+        currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(),
+        stripePriceId: 'price_unknown_or_metered',
+      } as any;
+      expect(userService.getUserTier([unknownSub])).toBe(UserTier.FREE);
+    });
+
+    it('should pick the active subscription when expired subscriptions precede it', () => {
+      const expiredSub = {
+        id: 'sub_old',
+        status: 'canceled',
+        currentPeriodEnd: new Date(Date.now() - 10000).toISOString(),
+        stripePriceId: 'price_lite',
+      } as any;
+      const activeSub = {
+        id: 'sub_new',
+        status: 'active',
+        currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(),
+        stripePriceId: 'price_pro',
+      } as any;
+      expect(userService.getUserTier([expiredSub, activeSub])).toBe(
+        UserTier.PRO,
+      );
+    });
   });
 
   describe('syncUser', () => {
@@ -87,6 +126,31 @@ describe('UserService Unit Tests', () => {
           id: 'auth0|123',
           email: 'test@example.com',
           displayName: 'Test User',
+        },
+      });
+      expect(result).toEqual(mockUser);
+    });
+
+    it('should default displayName to "unknown" on create when displayName is omitted', async () => {
+      const mockUser = {
+        id: 'auth0|123',
+        email: 'test@example.com',
+        displayName: 'unknown',
+      } as any;
+      vi.mocked(prisma.user.upsert).mockResolvedValueOnce(mockUser);
+
+      const result = await userService.syncUser({
+        id: 'auth0|123',
+        email: 'test@example.com',
+      });
+
+      expect(prisma.user.upsert).toHaveBeenCalledWith({
+        where: { id: 'auth0|123' },
+        update: { email: 'test@example.com', displayName: undefined },
+        create: {
+          id: 'auth0|123',
+          email: 'test@example.com',
+          displayName: 'unknown',
         },
       });
       expect(result).toEqual(mockUser);
@@ -134,6 +198,15 @@ describe('UserService Unit Tests', () => {
 
       expect(result).toBeNull();
     });
+
+    it('should propagate database errors from findFirst', async () => {
+      const dbError = new Error('Prisma findFirst failed');
+      vi.mocked(prisma.user.findFirst).mockRejectedValueOnce(dbError);
+
+      await expect(userService.getUserById({ id: 'user_1' })).rejects.toThrow(
+        'Prisma findFirst failed',
+      );
+    });
   });
 
   describe('updateUser', () => {
@@ -143,6 +216,21 @@ describe('UserService Unit Tests', () => {
           displayName: 'New Name',
         }),
       ).rejects.toThrow(ForbiddenError);
+
+      await expect(
+        userService.updateUser('  facebook-oauth2|456  ', {
+          displayName: 'New Name',
+        }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('should rethrow Prisma error if findFirst fails', async () => {
+      const dbError = new Error('Prisma engine error');
+      vi.mocked(prisma.user.findFirst).mockRejectedValueOnce(dbError);
+
+      await expect(
+        userService.updateUser('auth0|123', { displayName: 'New Name' }),
+      ).rejects.toThrow('Prisma engine error');
     });
 
     it('should throw NotFoundError if user not found', async () => {
@@ -209,6 +297,63 @@ describe('UserService Unit Tests', () => {
         email: 'old@example.com',
       });
     });
+
+    it('should throw BadRequestError and skip DB update if Auth0 update fails', async () => {
+      const existingUser = {
+        email: 'old@example.com',
+        displayName: 'Old Name',
+      } as any;
+      vi.mocked(prisma.user.findFirst).mockResolvedValueOnce(existingUser);
+      vi.mocked(management.users.update).mockRejectedValueOnce(
+        new Error('Rate limit exceeded'),
+      );
+
+      await expect(
+        userService.updateUser('auth0|123', { displayName: 'New Name' }),
+      ).rejects.toThrow(BadRequestError);
+
+      expect(management.users.update).toHaveBeenCalledWith('auth0|123', {
+        name: 'New Name',
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should skip Auth0 update and rollback when update payload is empty', async () => {
+      const existingUser = {
+        email: 'old@example.com',
+        displayName: 'Old Name',
+      } as any;
+      vi.mocked(prisma.user.findFirst).mockResolvedValueOnce(existingUser);
+      vi.mocked(prisma.user.update).mockRejectedValueOnce(
+        new Error('DB Failed'),
+      );
+
+      await expect(userService.updateUser('auth0|123', {})).rejects.toThrow(
+        InternalServerError,
+      );
+
+      expect(management.users.update).not.toHaveBeenCalled();
+    });
+
+    it('should still throw InternalServerError if Auth0 rollback fails', async () => {
+      const existingUser = {
+        email: 'old@example.com',
+        displayName: 'Old Name',
+      } as any;
+      vi.mocked(prisma.user.findFirst).mockResolvedValueOnce(existingUser);
+      vi.mocked(management.users.update)
+        .mockResolvedValueOnce({} as any)
+        .mockRejectedValueOnce(new Error('Rollback network error'));
+      vi.mocked(prisma.user.update).mockRejectedValueOnce(
+        new Error('DB Failed'),
+      );
+
+      await expect(
+        userService.updateUser('auth0|123', { email: 'new@example.com' }),
+      ).rejects.toThrow(InternalServerError);
+
+      expect(management.users.update).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('deleteUser', () => {
@@ -273,6 +418,53 @@ describe('UserService Unit Tests', () => {
         blocked: false,
       });
     });
+
+    it('should throw InternalServerError if blocking in Auth0 fails', async () => {
+      const activeUser = { id: 'auth0|123', deletedAt: null } as any;
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(activeUser);
+      vi.mocked(management.users.update).mockRejectedValueOnce(
+        new Error('Auth0 unavailable'),
+      );
+
+      await expect(userService.deleteUser('auth0|123')).rejects.toThrow(
+        InternalServerError,
+      );
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(addUserJob).not.toHaveBeenCalled();
+    });
+
+    it('should still throw InternalServerError if Auth0 unblock rollback fails', async () => {
+      const activeUser = { id: 'auth0|123', deletedAt: null } as any;
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(activeUser);
+      vi.mocked(management.users.update)
+        .mockResolvedValueOnce({} as any)
+        .mockRejectedValueOnce(new Error('Auth0 rollback failed'));
+      vi.mocked(prisma.user.update).mockRejectedValueOnce(
+        new Error('DB Delete failed'),
+      );
+
+      await expect(userService.deleteUser('auth0|123')).rejects.toThrow(
+        InternalServerError,
+      );
+
+      expect(addUserJob).not.toHaveBeenCalled();
+    });
+
+    it('should resolve cleanly even if queueing cleanup job fails', async () => {
+      const activeUser = { id: 'auth0|123', deletedAt: null } as any;
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(activeUser);
+      vi.mocked(management.users.update).mockResolvedValueOnce({} as any);
+      vi.mocked(prisma.user.update).mockResolvedValueOnce({} as any);
+      vi.mocked(addUserJob).mockRejectedValueOnce(new Error('Redis down'));
+
+      await expect(
+        userService.deleteUser('auth0|123'),
+      ).resolves.toBeUndefined();
+      expect(addUserJob).toHaveBeenCalledWith(JobName.USER_CLEANUP, {
+        userId: 'auth0|123',
+      });
+    });
   });
 
   describe('API Key Management', () => {
@@ -334,12 +526,51 @@ describe('UserService Unit Tests', () => {
               keyHash: expect.any(String),
             }),
           });
-          expect(result.rawKey).toContain('ak_live_');
+          expect(result.rawKey).toMatch(/^ak_live_[0-9a-f]{48}$/);
+          const expectedHash = crypto
+            .createHash('sha256')
+            .update(result.rawKey)
+            .digest('hex');
+          expect(prisma.apiKey.create).toHaveBeenCalledWith({
+            data: {
+              userId: 'user_1',
+              name: 'prod_key',
+              keyHash: expectedHash,
+            },
+          });
           expect(result.name).toBe('prod_key');
           expect(result.id).toBe('key_1');
         } finally {
           (env as any).STRIPE_API_PRICE_ID = originalPriceId;
         }
+      });
+
+      it('should allow PRO tier user to create API key without metered subscription', async () => {
+        const mockUser = {
+          id: 'user_pro',
+          subscriptions: [
+            {
+              stripePriceId: 'price_pro',
+              status: 'active',
+              currentPeriodEnd: new Date(Date.now() + 100000),
+            },
+          ],
+        } as any;
+        const mockApiKey = {
+          id: 'key_pro',
+          userId: 'user_pro',
+          name: 'pro_key',
+          keyHash: 'some_hash',
+          createdAt: new Date(),
+        } as any;
+
+        vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(mockUser);
+        vi.mocked(prisma.apiKey.create).mockResolvedValueOnce(mockApiKey);
+
+        const result = await userService.createApiKey('user_pro', 'pro_key');
+
+        expect(result.id).toBe('key_pro');
+        expect(result.rawKey).toMatch(/^ak_live_[0-9a-f]{48}$/);
       });
     });
 
@@ -368,6 +599,7 @@ describe('UserService Unit Tests', () => {
         await expect(
           userService.deleteApiKey('user_1', 'key_1'),
         ).rejects.toThrow(NotFoundError);
+        expect(prisma.apiKey.delete).not.toHaveBeenCalled();
       });
 
       it('should throw ForbiddenError if request is from non-owner', async () => {
@@ -377,6 +609,7 @@ describe('UserService Unit Tests', () => {
         await expect(
           userService.deleteApiKey('user_1', 'key_1'),
         ).rejects.toThrow(ForbiddenError);
+        expect(prisma.apiKey.delete).not.toHaveBeenCalled();
       });
 
       it('should delete key if owner matches', async () => {

@@ -25,6 +25,7 @@ describe('SearchService Unit Tests', () => {
 
       expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:Naezy');
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.trackLike.findMany).not.toHaveBeenCalled();
       expect(result.artists).toEqual(mockCachedResults.artists);
       expect(result.tracks[0].isLiked).toBe(false);
     });
@@ -73,7 +74,68 @@ describe('SearchService Unit Tests', () => {
 
       await searchService.searchAll('ab', null);
 
-      // Verify that the query uses ILIKE
+      // Verify that all 4 queries use ILIKE
+      const calls = vi.mocked(prisma.$queryRaw).mock.calls;
+      expect(calls.length).toBe(4);
+      for (const call of calls) {
+        expect(JSON.stringify(call[0])).toContain('ILIKE');
+      }
+    });
+
+    it('should run trigram similarity queries at boundary length === 3', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
+
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await searchService.searchAll('abc', null);
+
+      const calls = vi.mocked(prisma.$queryRaw).mock.calls;
+      expect(calls.length).toBe(4);
+      for (const call of calls) {
+        expect(JSON.stringify(call[0])).toContain('%');
+        expect(JSON.stringify(call[0])).not.toContain('ILIKE');
+      }
+    });
+
+    it('should trim leading and trailing whitespace before cache lookup and short-query check', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
+
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await searchService.searchAll('  ab  ', null);
+
+      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:ab');
+      const calls = vi.mocked(prisma.$queryRaw).mock.calls;
+      expect(calls.length).toBe(4);
+      expect(JSON.stringify(calls[0][0])).toContain('ILIKE');
+      expect(cacheRedis.set).toHaveBeenCalledWith(
+        'search:raw:ab',
+        expect.any(String),
+        'EX',
+        300,
+      );
+    });
+
+    it('should handle whitespace-only query by trimming to empty string and using ILIKE', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
+
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await searchService.searchAll('   ', null);
+
+      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:');
       const calls = vi.mocked(prisma.$queryRaw).mock.calls;
       expect(calls.length).toBe(4);
       expect(JSON.stringify(calls[0][0])).toContain('ILIKE');
@@ -139,6 +201,70 @@ describe('SearchService Unit Tests', () => {
 
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
       expect(result.artists).toEqual([]);
+    });
+
+    it('should swallow malformed cached JSON silently and fall back to DB', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce('invalid-json{');
+
+      const mockArtists = [{ id: 'artist_1', artistName: 'Naezy' }];
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce(mockArtists)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const result = await searchService.searchAll('naezy', null);
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
+      expect(result.artists).toEqual(mockArtists);
+    });
+
+    it('should swallow cache write errors silently and still return DB results', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
+      vi.mocked(cacheRedis.set).mockRejectedValueOnce(
+        new Error('Redis write failed'),
+      );
+
+      const mockArtists = [{ id: 'artist_1', artistName: 'Naezy' }];
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce(mockArtists)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const result = await searchService.searchAll('naezy', null);
+
+      expect(cacheRedis.set).toHaveBeenCalledTimes(1);
+      expect(result.artists).toEqual(mockArtists);
+    });
+
+    it('should not query trackLike when userId is provided but tracks list is empty', async () => {
+      const mockCachedResults = {
+        artists: [{ id: 'artist_1', artistName: 'Naezy' }],
+        tracks: [],
+        albums: [],
+        playlists: [],
+      };
+
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(
+        JSON.stringify(mockCachedResults),
+      );
+
+      const result = await searchService.searchAll('naezy', 'user_1');
+
+      expect(prisma.trackLike.findMany).not.toHaveBeenCalled();
+      expect(result.tracks).toEqual([]);
+    });
+
+    it('should propagate database errors when $queryRaw fails', async () => {
+      vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
+      vi.mocked(prisma.$queryRaw).mockRejectedValueOnce(
+        new Error('DB connection error'),
+      );
+
+      await expect(searchService.searchAll('naezy', null)).rejects.toThrow(
+        'DB connection error',
+      );
     });
   });
 });

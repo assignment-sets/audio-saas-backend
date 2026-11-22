@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../../app';
 import * as trackService from './track.service';
+import { ForbiddenError, NotFoundError } from '../../lib/errors';
 
 vi.mock('./track.service', () => ({
   getTracksByArtist: vi.fn(),
@@ -49,9 +50,63 @@ describe('TrackController Integration Tests', () => {
         undefined,
       );
     });
+
+    it('should pass null userId for unauthenticated guests and forward cursor/limit query params', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const cursorUuid = '223e4567-e89b-12d3-a456-426614174000';
+      const mockResult = { tracks: [], nextCursor: null, hasMore: false };
+      vi.mocked(trackService.getTracksByArtist).mockResolvedValueOnce(
+        mockResult,
+      );
+
+      const response = await request(app)
+        .get(`/api/v1/track/artist/${uuid}?limit=25&cursor=${cursorUuid}`)
+        .set('x-test-unauthenticated', 'true');
+
+      expect(response.status).toBe(200);
+      expect(trackService.getTracksByArtist).toHaveBeenCalledWith(
+        uuid,
+        null,
+        25,
+        cursorUuid,
+      );
+    });
+
+    it('should fail validation (400) if cursor or limit query param is invalid', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app).get(
+        `/api/v1/track/artist/${uuid}?limit=abc&cursor=not-a-uuid`,
+      );
+
+      expect(response.status).toBe(400);
+      expect(trackService.getTracksByArtist).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /api/v1/track/webhook/transcode', () => {
+    it('should return 401 if x-webhook-secret is missing or invalid', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const outboxUuid = '789e4567-e89b-12d3-a456-426614174000';
+      const payload = {
+        trackId: uuid,
+        outboxId: outboxUuid,
+        status: 'success',
+        audioUrl: 'https://cdn.audiosass.com/hls/123/master.m3u8',
+      };
+
+      const missingRes = await request(app)
+        .post('/api/v1/track/webhook/transcode')
+        .send(payload);
+      expect(missingRes.status).toBe(401);
+
+      const wrongRes = await request(app)
+        .post('/api/v1/track/webhook/transcode')
+        .set('x-webhook-secret', 'wrong-secret')
+        .send(payload);
+      expect(wrongRes.status).toBe(401);
+      expect(trackService.processTranscodeWebhook).not.toHaveBeenCalled();
+    });
+
     it('should fail validation (400) if payload is invalid', async () => {
       const response = await request(app)
         .post('/api/v1/track/webhook/transcode')
@@ -86,6 +141,31 @@ describe('TrackController Integration Tests', () => {
         undefined,
       );
     });
+
+    it('should pass error payload on failed transcode webhook (200)', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const outboxUuid = '789e4567-e89b-12d3-a456-426614174000';
+      vi.mocked(trackService.processTranscodeWebhook).mockResolvedValueOnce();
+
+      const response = await request(app)
+        .post('/api/v1/track/webhook/transcode')
+        .set('x-webhook-secret', 'test-webhook-secret')
+        .send({
+          trackId: uuid,
+          outboxId: outboxUuid,
+          status: 'failed',
+          error: 'Codec unsupported',
+        });
+
+      expect(response.status).toBe(200);
+      expect(trackService.processTranscodeWebhook).toHaveBeenCalledWith(
+        uuid,
+        outboxUuid,
+        'failed',
+        undefined,
+        'Codec unsupported',
+      );
+    });
   });
 
   describe('POST /api/v1/track/:id/play', () => {
@@ -103,6 +183,29 @@ describe('TrackController Integration Tests', () => {
         uuid,
         45,
       );
+    });
+
+    it('should record a guest play with userId null (202)', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      vi.mocked(trackService.recordPlay).mockResolvedValueOnce();
+
+      const response = await request(app)
+        .post(`/api/v1/track/${uuid}/play`)
+        .set('x-test-unauthenticated', 'true')
+        .send({ durationPlayedSeconds: 0 });
+
+      expect(response.status).toBe(202);
+      expect(trackService.recordPlay).toHaveBeenCalledWith(null, uuid, 0);
+    });
+
+    it('should fail validation (400) for negative durationPlayedSeconds', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app)
+        .post(`/api/v1/track/${uuid}/play`)
+        .send({ durationPlayedSeconds: -5 });
+
+      expect(response.status).toBe(400);
+      expect(trackService.recordPlay).not.toHaveBeenCalled();
     });
   });
 
@@ -163,6 +266,27 @@ describe('TrackController Integration Tests', () => {
         4500000,
       );
     });
+
+    it('should fail validation (400) for unsupported contentType or oversized fileSize', async () => {
+      const artistUuid = '123e4567-e89b-12d3-a456-426614174000';
+
+      const badType = await request(app).post('/api/v1/track/upload-url').send({
+        artistId: artistUuid,
+        fileName: 'song.txt',
+        contentType: 'text/plain',
+        fileSize: 1000,
+      });
+      expect(badType.status).toBe(400);
+
+      const tooBig = await request(app).post('/api/v1/track/upload-url').send({
+        artistId: artistUuid,
+        fileName: 'song.mp3',
+        contentType: 'audio/mpeg',
+        fileSize: 104857601,
+      });
+      expect(tooBig.status).toBe(400);
+      expect(trackService.generateAudioUploadUrl).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /api/v1/track/:id', () => {
@@ -181,6 +305,27 @@ describe('TrackController Integration Tests', () => {
         'test-user-id',
         uuid,
       );
+    });
+
+    it('should return 401 when unauthenticated and propagate 403/404 from service', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+
+      const unauthRes = await request(app)
+        .get(`/api/v1/track/${uuid}`)
+        .set('x-test-unauthenticated', 'true');
+      expect(unauthRes.status).toBe(401);
+
+      vi.mocked(trackService.getTrackById).mockRejectedValueOnce(
+        new ForbiddenError('Forbidden'),
+      );
+      const forbiddenRes = await request(app).get(`/api/v1/track/${uuid}`);
+      expect(forbiddenRes.status).toBe(403);
+
+      vi.mocked(trackService.getTrackById).mockRejectedValueOnce(
+        new NotFoundError('Not found'),
+      );
+      const notFoundRes = await request(app).get(`/api/v1/track/${uuid}`);
+      expect(notFoundRes.status).toBe(404);
     });
   });
 
@@ -236,6 +381,28 @@ describe('TrackController Integration Tests', () => {
   });
 
   describe('POST /api/v1/track/webhook/batch-plays', () => {
+    it('should return 401 if x-webhook-secret is missing or invalid', async () => {
+      const res = await request(app)
+        .post('/api/v1/track/webhook/batch-plays')
+        .set('x-webhook-secret', 'invalid')
+        .send({ plays: [] });
+
+      expect(res.status).toBe(401);
+      expect(trackService.processBatchPlays).not.toHaveBeenCalled();
+    });
+
+    it('should fail validation (400) if plays payload is invalid', async () => {
+      const res = await request(app)
+        .post('/api/v1/track/webhook/batch-plays')
+        .set('x-webhook-secret', 'test-webhook-secret')
+        .send({
+          plays: [{ trackId: 'not-a-uuid', durationPlayedSeconds: -1 }],
+        });
+
+      expect(res.status).toBe(400);
+      expect(trackService.processBatchPlays).not.toHaveBeenCalled();
+    });
+
     it('should process batch plays webhook successfully (200)', async () => {
       vi.mocked(trackService.processBatchPlays).mockResolvedValueOnce();
 
@@ -258,19 +425,35 @@ describe('TrackController Integration Tests', () => {
   });
 
   describe('GET /api/v1/track/artist/:artistId/dashboard', () => {
-    it('should fetch artist dashboard tracks (200)', async () => {
+    it('should return 401 when unauthenticated', async () => {
       const artistUuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app)
+        .get(`/api/v1/track/artist/${artistUuid}/dashboard`)
+        .set('x-test-unauthenticated', 'true');
+
+      expect(response.status).toBe(401);
+    });
+
+    it('should fetch artist dashboard tracks with query params (200)', async () => {
+      const artistUuid = '123e4567-e89b-12d3-a456-426614174000';
+      const cursorUuid = '223e4567-e89b-12d3-a456-426614174000';
       const mockResult = { tracks: [], nextCursor: null, hasMore: false };
       vi.mocked(trackService.getTracksByArtistDashboard).mockResolvedValueOnce(
         mockResult,
       );
 
       const response = await request(app).get(
-        `/api/v1/track/artist/${artistUuid}/dashboard`,
+        `/api/v1/track/artist/${artistUuid}/dashboard?limit=5&cursor=${cursorUuid}`,
       );
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual(mockResult);
+      expect(trackService.getTracksByArtistDashboard).toHaveBeenCalledWith(
+        'test-user-id',
+        artistUuid,
+        5,
+        cursorUuid,
+      );
     });
   });
 });

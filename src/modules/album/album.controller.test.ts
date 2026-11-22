@@ -49,6 +49,32 @@ describe('AlbumController Integration Tests', () => {
         title: 'Test Album',
       });
     });
+
+    it('should return 401 when unauthenticated', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app)
+        .post('/api/v1/album')
+        .set('x-test-unauthenticated', 'true')
+        .send({ artistId: uuid, title: 'Test Album' });
+
+      expect(response.status).toBe(401);
+      expect(albumService.createAlbum).not.toHaveBeenCalled();
+    });
+
+    it('should fail validation (400) if title is empty or coverArtUrl is invalid', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const emptyTitleRes = await request(app)
+        .post('/api/v1/album')
+        .send({ artistId: uuid, title: '' });
+      expect(emptyTitleRes.status).toBe(400);
+
+      const badUrlRes = await request(app).post('/api/v1/album').send({
+        artistId: uuid,
+        title: 'Valid Title',
+        coverArtUrl: 'not-a-url',
+      });
+      expect(badUrlRes.status).toBe(400);
+    });
   });
 
   describe('PATCH /api/v1/album/:id', () => {
@@ -81,6 +107,27 @@ describe('AlbumController Integration Tests', () => {
         },
       );
     });
+
+    it('should return 401 when unauthenticated', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app)
+        .patch(`/api/v1/album/${uuid}`)
+        .set('x-test-unauthenticated', 'true')
+        .send({ title: 'New Title' });
+
+      expect(response.status).toBe(401);
+      expect(albumService.updateAlbum).not.toHaveBeenCalled();
+    });
+
+    it('should fail validation (400) if track IDs are not valid UUIDs', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const response = await request(app)
+        .patch(`/api/v1/album/${uuid}`)
+        .send({ addTrackIds: ['not-a-uuid'] });
+
+      expect(response.status).toBe(400);
+      expect(albumService.updateAlbum).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /api/v1/album/:id/publish', () => {
@@ -100,6 +147,19 @@ describe('AlbumController Integration Tests', () => {
         uuid,
       );
     });
+
+    it('should return 401 when unauthenticated and 400 if ID is not a UUID', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const unauthRes = await request(app)
+        .post(`/api/v1/album/${uuid}/publish`)
+        .set('x-test-unauthenticated', 'true');
+      expect(unauthRes.status).toBe(401);
+
+      const badIdRes = await request(app).post(
+        '/api/v1/album/not-a-uuid/publish',
+      );
+      expect(badIdRes.status).toBe(400);
+    });
   });
 
   describe('DELETE /api/v1/album/:id', () => {
@@ -114,6 +174,17 @@ describe('AlbumController Integration Tests', () => {
         'test-user-id',
         uuid,
       );
+    });
+
+    it('should return 401 when unauthenticated and 400 if ID is not a UUID', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const unauthRes = await request(app)
+        .delete(`/api/v1/album/${uuid}`)
+        .set('x-test-unauthenticated', 'true');
+      expect(unauthRes.status).toBe(401);
+
+      const badIdRes = await request(app).delete('/api/v1/album/not-a-uuid');
+      expect(badIdRes.status).toBe(400);
     });
   });
 
@@ -133,6 +204,28 @@ describe('AlbumController Integration Tests', () => {
         'test-user-id',
         uuid,
       );
+    });
+
+    it('should pass null userId when unauthenticated and fail 400 for invalid UUID', async () => {
+      const uuid = '123e4567-e89b-12d3-a456-426614174000';
+      const mockAlbum = {
+        id: uuid,
+        title: 'Public Album',
+        status: 'PUBLISHED',
+      };
+      vi.mocked(albumService.getAlbumById).mockResolvedValueOnce(
+        mockAlbum as any,
+      );
+
+      const response = await request(app)
+        .get(`/api/v1/album/${uuid}`)
+        .set('x-test-unauthenticated', 'true');
+
+      expect(response.status).toBe(200);
+      expect(albumService.getAlbumById).toHaveBeenCalledWith(null, uuid);
+
+      const badIdRes = await request(app).get('/api/v1/album/not-a-uuid');
+      expect(badIdRes.status).toBe(400);
     });
   });
 
@@ -156,6 +249,47 @@ describe('AlbumController Integration Tests', () => {
         10,
         undefined,
       );
+    });
+
+    it('should support default limit, cursor, and unauthenticated requests', async () => {
+      const artistId = '123e4567-e89b-12d3-a456-426614174000';
+      const cursor = '223e4567-e89b-12d3-a456-426614174000';
+      const mockResult = { albums: [], nextCursor: null, hasMore: false };
+      vi.mocked(albumService.getAlbumsByArtist).mockResolvedValueOnce(
+        mockResult,
+      );
+
+      const response = await request(app)
+        .get(`/api/v1/album/artist/${artistId}`)
+        .set('x-test-unauthenticated', 'true')
+        .query({ cursor });
+
+      expect(response.status).toBe(200);
+      expect(albumService.getAlbumsByArtist).toHaveBeenCalledWith(
+        null,
+        artistId,
+        10,
+        cursor,
+      );
+    });
+
+    it('should fail validation (400) for invalid artistId, limit, or cursor', async () => {
+      const artistId = '123e4567-e89b-12d3-a456-426614174000';
+
+      const badArtistRes = await request(app).get(
+        '/api/v1/album/artist/not-a-uuid',
+      );
+      expect(badArtistRes.status).toBe(400);
+
+      const badLimitRes = await request(app)
+        .get(`/api/v1/album/artist/${artistId}`)
+        .query({ limit: 'abc' });
+      expect(badLimitRes.status).toBe(400);
+
+      const badCursorRes = await request(app)
+        .get(`/api/v1/album/artist/${artistId}`)
+        .query({ cursor: 'not-a-uuid' });
+      expect(badCursorRes.status).toBe(400);
     });
   });
 });
