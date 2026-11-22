@@ -52,10 +52,10 @@ services:
     restart: 'no'
     network_mode: host # due to main backend not being dockerized yet
     env_file:
+      - ./observability.env
       - ./packages/engagement-bg-svc/.env
     environment:
-      # Datadog APM configuration
-      - DD_TRACE_ENABLED=true
+      # Datadog APM configuration (toggled via observability.env)
       - DD_SERVICE=engagement-bg-svc
       - DD_ENV=${DD_ENV:-development}
       - DD_VERSION=${DD_VERSION:-1.0.0}
@@ -74,12 +74,12 @@ services:
     restart: 'no'
     network_mode: 'host' # due to main backend not being dockerized yet
     env_file:
+      - ./observability.env
       - ./audio-processing-container/.env
     environment:
       - AWS_PROFILE=default
       - AWS_SDK_LOAD_CONFIG=1
-      # Datadog APM configuration
-      - DD_TRACE_ENABLED=true
+      # Datadog APM configuration (toggled via observability.env)
       - DD_SERVICE=audio-transcoding-svc
       - DD_ENV=${DD_ENV:-development}
       - DD_VERSION=${DD_VERSION:-1.0.0}
@@ -93,16 +93,20 @@ services:
   datadog-agent:
     image: registry.datadoghq.com/agent:7
     container_name: dd-agent
+    profiles:
+      - observability
     restart: 'no'
+    env_file:
+      - ./observability.env
     environment:
       - DD_API_KEY=${DD_API_KEY}
       - DD_SITE=${DD_SITE:-datadoghq.com}
-      - DD_APM_ENABLED=true
-      - DD_APM_NON_LOCAL_TRAFFIC=true
-      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
-      - DD_LOGS_ENABLED=true
-      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
-      - DD_TRACE_ENABLED=true
+      - DD_APM_ENABLED=${OBS_TELEMETRY_ENABLED:-false}
+      - DD_APM_NON_LOCAL_TRAFFIC=${OBS_TELEMETRY_ENABLED:-false}
+      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=${OBS_TELEMETRY_ENABLED:-false}
+      - DD_LOGS_ENABLED=${OBS_LOG_SHIPPING_ENABLED:-false}
+      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=${OBS_LOG_SHIPPING_ENABLED:-false}
+      - DD_TRACE_ENABLED=${OBS_TELEMETRY_ENABLED:-false}
     ports:
       - '8126:8126' # APM Traces (Node dd-trace hits this port)
       - '8125:8125/udp' # DogStatsD (Metrics)
