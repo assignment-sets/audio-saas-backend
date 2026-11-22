@@ -34,6 +34,10 @@ export const envSchema = z.object({
   RATE_LIMIT_REDIS_PORT: z.coerce.number().int().positive(),
   CACHE_REDIS_HOST: z.string(),
   CACHE_REDIS_PORT: z.coerce.number().int().positive(),
+  CACHE_ENABLED: z
+    .string()
+    .transform((val) => val.trim().toLowerCase() !== 'false')
+    .default(true),
 
   // AWS / S3
   AWS_REGION: z.string(),

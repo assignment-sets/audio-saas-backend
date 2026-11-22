@@ -1,11 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as searchService from './search.service';
 import { prisma } from '../../lib/prisma';
 import { cacheRedis } from '../../lib/cacheRedis.client';
+import { env } from '../../config/env_setup/env';
 
 describe('SearchService Unit Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    env.CACHE_ENABLED = true;
   });
 
   describe('searchAll', () => {
@@ -265,6 +270,24 @@ describe('SearchService Unit Tests', () => {
       await expect(searchService.searchAll('naezy', null)).rejects.toThrow(
         'DB connection error',
       );
+    });
+
+    it('should bypass cache read and write when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockArtists = [{ id: 'artist_1', artistName: 'Naezy' }];
+
+      vi.mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce(mockArtists)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const result = await searchService.searchAll('Naezy', null);
+
+      expect(cacheRedis.get).not.toHaveBeenCalled();
+      expect(cacheRedis.set).not.toHaveBeenCalled();
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
+      expect(result.artists).toEqual(mockArtists);
     });
   });
 });

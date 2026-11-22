@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma';
 import { cacheRedis } from '../../lib/cacheRedis.client';
+import { env } from '../../config/env_setup/env';
 
 export interface SearchResults {
   artists: any[];
@@ -18,13 +19,15 @@ export const searchAll = async (
   const cacheKey = `search:raw:${cleanQuery}`;
   let rawResults: SearchResults | null = null;
 
-  try {
-    const cached = await cacheRedis.get(cacheKey);
-    if (cached) {
-      rawResults = JSON.parse(cached);
+  if (env.CACHE_ENABLED) {
+    try {
+      const cached = await cacheRedis.get(cacheKey);
+      if (cached) {
+        rawResults = JSON.parse(cached);
+      }
+    } catch (error) {
+      // Fail silently on cache read error
     }
-  } catch (error) {
-    // Fail silently on cache read error
   }
 
   if (!rawResults) {
@@ -136,10 +139,12 @@ export const searchAll = async (
       playlists,
     };
 
-    try {
-      await cacheRedis.set(cacheKey, JSON.stringify(rawResults), 'EX', 300); // 5 min TTL
-    } catch (error) {
-      // Fail silently on cache write error
+    if (env.CACHE_ENABLED) {
+      try {
+        await cacheRedis.set(cacheKey, JSON.stringify(rawResults), 'EX', 300); // 5 min TTL
+      } catch (error) {
+        // Fail silently on cache write error
+      }
     }
   }
 

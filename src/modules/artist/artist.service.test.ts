@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as artistService from './artist.service';
 import { prisma } from '../../lib/prisma';
 import { fgaClient } from '../../lib/fga.client';
 import { cacheRedis } from '../../lib/cacheRedis.client';
+import { env } from '../../config/env_setup/env';
 import { getUserTier, UserTier } from '../users/user.service';
 import { Prisma } from '@prisma/client';
 import { addArtistJob } from '../../lib/queue.client';
@@ -25,6 +26,10 @@ vi.mock('../users/user.service', () => ({
 describe('ArtistService Unit Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    env.CACHE_ENABLED = true;
   });
 
   describe('createProfile', () => {
@@ -247,6 +252,26 @@ describe('ArtistService Unit Tests', () => {
         { id: 't1', title: 'Track 1', isLiked: false },
         { id: 't2', title: 'Track 2', isLiked: true },
       ]);
+    });
+
+    it('should bypass cache read and write when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const dbProfile = {
+        id: 'artist_1',
+        artistName: 'Naezy',
+        user: { isBlocked: false },
+        tracks: [{ id: 't1', title: 'Track 1' }],
+      } as any;
+      vi.mocked(prisma.artistProfile.findUnique).mockResolvedValueOnce(
+        dbProfile,
+      );
+
+      const result = await artistService.getProfileByName('Naezy');
+
+      expect(cacheRedis.get).not.toHaveBeenCalled();
+      expect(cacheRedis.set).not.toHaveBeenCalled();
+      expect(prisma.artistProfile.findUnique).toHaveBeenCalledTimes(1);
+      expect(result.id).toBe('artist_1');
     });
   });
 
@@ -613,6 +638,25 @@ describe('ArtistService Unit Tests', () => {
       );
 
       expect(result).toEqual(mockProfile);
+    });
+
+    it('should still evict cache on updateProfile when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockProfile = {
+        id: 'artist_1',
+        artistName: 'Naezy',
+        bio: 'updated bio',
+      } as any;
+      vi.mocked(fgaClient.check).mockResolvedValueOnce({
+        allowed: true,
+      } as any);
+      vi.mocked(prisma.artistProfile.update).mockResolvedValueOnce(mockProfile);
+
+      await artistService.updateProfile('user_owner', 'artist_1', {
+        bio: 'updated bio',
+      });
+
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Naezy');
     });
 
     it('should throw BadRequestError on duplicate artistName (P2002)', async () => {

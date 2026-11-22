@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as albumService from './album.service';
 import { prisma } from '../../lib/prisma';
 import { fgaClient } from '../../lib/fga.client';
 import { cacheRedis } from '../../lib/cacheRedis.client';
 import { logger } from '../../config/logging_setup/logger';
+import { env } from '../../config/env_setup/env';
 import {
   NotFoundError,
   ForbiddenError,
@@ -13,6 +14,10 @@ import {
 describe('AlbumService Unit Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    env.CACHE_ENABLED = true;
   });
 
   describe('createAlbum', () => {
@@ -405,6 +410,39 @@ describe('AlbumService Unit Tests', () => {
       expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
       expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
       expect(result).toEqual(updatedAlbum);
+    });
+
+    it('should still evict cache on updateAlbum when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockAlbum = {
+        id: 'album_1',
+        artistId: 'artist_1',
+        status: 'DRAFT',
+      } as any;
+      const updatedAlbum = {
+        id: 'album_1',
+        artistId: 'artist_1',
+        title: 'New Title',
+        status: 'DRAFT',
+      } as any;
+      const mockArtist = { id: 'artist_1', artistName: 'naezy' } as any;
+
+      vi.mocked(prisma.album.findUnique).mockResolvedValueOnce(mockAlbum);
+      vi.mocked(fgaClient.check).mockResolvedValueOnce({
+        allowed: true,
+      } as any);
+      vi.mocked(prisma.album.update).mockResolvedValueOnce(updatedAlbum);
+      vi.mocked(prisma.artistProfile.findUnique).mockResolvedValueOnce(
+        mockArtist,
+      );
+      vi.mocked(cacheRedis.del).mockResolvedValue({} as any);
+
+      await albumService.updateAlbum('user_1', 'album_1', {
+        title: 'New Title',
+      });
+
+      expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
     });
   });
 
@@ -861,6 +899,24 @@ describe('AlbumService Unit Tests', () => {
       expect(result.id).toBe('album_1');
       expect(result.tracks[0].isLiked).toBe(false);
       expect(cacheRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('should bypass cache read and write when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockAlbum = {
+        id: 'album_1',
+        status: 'PUBLISHED',
+        tracks: [{ id: 'track_1', title: 'Song 1' }],
+      } as any;
+
+      vi.mocked(prisma.album.findUnique).mockResolvedValueOnce(mockAlbum);
+
+      const result = await albumService.getAlbumById(null, 'album_1');
+
+      expect(cacheRedis.get).not.toHaveBeenCalled();
+      expect(cacheRedis.set).not.toHaveBeenCalled();
+      expect(prisma.album.findUnique).toHaveBeenCalledTimes(1);
+      expect(result.tracks[0].isLiked).toBe(false);
     });
   });
 

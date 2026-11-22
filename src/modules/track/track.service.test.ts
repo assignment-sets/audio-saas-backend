@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as trackService from './track.service';
 import { prisma } from '../../lib/prisma';
 import { fgaClient } from '../../lib/fga.client';
@@ -6,6 +6,7 @@ import { cacheRedis } from '../../lib/cacheRedis.client';
 import { engagementRedis } from '../../lib/engagementRedis.client';
 import { addTrackJob } from '../../lib/queue.client';
 import { logger } from '../../config/logging_setup/logger';
+import { env } from '../../config/env_setup/env';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { NotFoundError, ForbiddenError } from '../../lib/errors';
 import { Prisma } from '@prisma/client';
@@ -13,6 +14,10 @@ import { Prisma } from '@prisma/client';
 describe('TrackService Unit Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    env.CACHE_ENABLED = true;
   });
 
   describe('getTracksByArtist', () => {
@@ -207,6 +212,31 @@ describe('TrackService Unit Tests', () => {
 
       const result = await trackService.getTrackById('user_1', 'track_1');
 
+      expect(result).toEqual({ ...mockTrack, isLiked: false });
+    });
+
+    it('should bypass cache read and write when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockTrack = {
+        id: 'track_1',
+        title: 'Song A',
+        state: 'ready',
+        artist: { artistName: 'Artist A', id: 'artist_1' },
+        album: null,
+      };
+      vi.mocked(fgaClient.check).mockResolvedValueOnce({
+        allowed: true,
+      } as any);
+      vi.mocked(prisma.track.findUnique).mockResolvedValueOnce(
+        mockTrack as any,
+      );
+      vi.mocked(prisma.trackLike.findUnique).mockResolvedValueOnce(null);
+
+      const result = await trackService.getTrackById('user_1', 'track_1');
+
+      expect(cacheRedis.get).not.toHaveBeenCalled();
+      expect(cacheRedis.set).not.toHaveBeenCalled();
+      expect(prisma.track.findUnique).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ ...mockTrack, isLiked: false });
     });
   });
@@ -491,6 +521,29 @@ describe('TrackService Unit Tests', () => {
       });
 
       expect(result).toEqual(mockTrack);
+    });
+
+    it('should still evict cache keys on updateTrack when CACHE_ENABLED is false', async () => {
+      env.CACHE_ENABLED = false;
+      const mockTrack = {
+        id: 'track_1',
+        artistId: 'artist_1',
+        title: 'New Song A',
+      } as any;
+      vi.mocked(fgaClient.check).mockResolvedValueOnce({
+        allowed: true,
+      } as any);
+      vi.mocked(prisma.track.update).mockResolvedValueOnce(mockTrack);
+      vi.mocked(prisma.artistProfile.findUnique).mockResolvedValueOnce({
+        artistName: 'Artist A',
+      } as any);
+
+      await trackService.updateTrack('user_1', 'track_1', {
+        title: 'New Song A',
+      });
+
+      expect(cacheRedis.del).toHaveBeenCalledWith('track:metadata:track_1');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Artist A');
     });
   });
 

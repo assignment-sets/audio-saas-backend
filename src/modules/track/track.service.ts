@@ -18,6 +18,7 @@ import { logger } from '../../config/logging_setup/logger';
 import { s3Client, BUCKET_NAME } from '../../lib/s3.client';
 import { engagementRedis } from '../../lib/engagementRedis.client';
 import { cacheRedis } from '../../lib/cacheRedis.client';
+import { env } from '../../config/env_setup/env';
 
 export const getTracksByArtist = async (
   artistId: string,
@@ -86,13 +87,15 @@ export const getTrackById = async (
   const cacheKey = `track:metadata:${id}`;
   let rawTrack: any = null;
 
-  try {
-    const cached = await cacheRedis.get(cacheKey);
-    if (cached) {
-      rawTrack = JSON.parse(cached);
+  if (env.CACHE_ENABLED) {
+    try {
+      const cached = await cacheRedis.get(cacheKey);
+      if (cached) {
+        rawTrack = JSON.parse(cached);
+      }
+    } catch (error) {
+      // Fail silently on cache read error
     }
-  } catch (error) {
-    // Fail silently on cache read error
   }
 
   if (!rawTrack) {
@@ -109,10 +112,12 @@ export const getTrackById = async (
 
     rawTrack = track;
 
-    try {
-      await cacheRedis.set(cacheKey, JSON.stringify(rawTrack), 'EX', 86400); // 24h TTL
-    } catch (error) {
-      // Fail silently on cache write error
+    if (env.CACHE_ENABLED) {
+      try {
+        await cacheRedis.set(cacheKey, JSON.stringify(rawTrack), 'EX', 86400); // 24h TTL
+      } catch (error) {
+        // Fail silently on cache write error
+      }
     }
   }
 

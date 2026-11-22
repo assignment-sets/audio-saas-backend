@@ -7,6 +7,7 @@ import {
   ForbiddenError,
 } from '../../lib/errors';
 import { logger } from '../../config/logging_setup/logger';
+import { env } from '../../config/env_setup/env';
 import { Prisma } from '@prisma/client';
 import type { Album } from '@prisma/client';
 import type { CreateAlbumInput, UpdateAlbumInput } from './album.schema';
@@ -360,13 +361,15 @@ export const getAlbumById = async (
   const cacheKey = `album:metadata:${albumId}`;
   let rawAlbum: any = null;
 
-  try {
-    const cached = await cacheRedis.get(cacheKey);
-    if (cached) {
-      rawAlbum = JSON.parse(cached);
+  if (env.CACHE_ENABLED) {
+    try {
+      const cached = await cacheRedis.get(cacheKey);
+      if (cached) {
+        rawAlbum = JSON.parse(cached);
+      }
+    } catch (error) {
+      // Fail silently on cache read error
     }
-  } catch (error) {
-    // Fail silently on cache read error
   }
 
   if (!rawAlbum) {
@@ -402,10 +405,12 @@ export const getAlbumById = async (
       rawAlbum = album;
     } else {
       rawAlbum = album;
-      try {
-        await cacheRedis.set(cacheKey, JSON.stringify(rawAlbum), 'EX', 86400); // 24h TTL
-      } catch (error) {
-        // Fail silently on cache write error
+      if (env.CACHE_ENABLED) {
+        try {
+          await cacheRedis.set(cacheKey, JSON.stringify(rawAlbum), 'EX', 86400); // 24h TTL
+        } catch (error) {
+          // Fail silently on cache write error
+        }
       }
     }
   }

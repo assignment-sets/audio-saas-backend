@@ -15,6 +15,7 @@ import { getUserTier, UserTier } from '../users/user.service';
 import { SUBSCRIPTION_LIMITS } from '../../config/constants/subscriptionLimits';
 import { cacheRedis } from '../../lib/cacheRedis.client';
 import { logger } from '../../config/logging_setup/logger';
+import { env } from '../../config/env_setup/env';
 import { fgaClient } from '../../lib/fga.client';
 import { addArtistJob } from '../../lib/queue.client';
 import { JobName } from '../../queues/types';
@@ -108,13 +109,15 @@ export const getProfileByName = async (
   const cacheKey = `artist:profile:${artistName}`;
   let rawProfile: any = null;
 
-  try {
-    const cached = await cacheRedis.get(cacheKey);
-    if (cached) {
-      rawProfile = JSON.parse(cached);
+  if (env.CACHE_ENABLED) {
+    try {
+      const cached = await cacheRedis.get(cacheKey);
+      if (cached) {
+        rawProfile = JSON.parse(cached);
+      }
+    } catch (error) {
+      // Fail silently on cache read error
     }
-  } catch (error) {
-    // Fail silently on cache read error
   }
 
   if (!rawProfile) {
@@ -158,10 +161,12 @@ export const getProfileByName = async (
 
     rawProfile = profile;
 
-    try {
-      await cacheRedis.set(cacheKey, JSON.stringify(rawProfile), 'EX', 86400); // 24h TTL
-    } catch (error) {
-      // Fail silently on cache write error
+    if (env.CACHE_ENABLED) {
+      try {
+        await cacheRedis.set(cacheKey, JSON.stringify(rawProfile), 'EX', 86400); // 24h TTL
+      } catch (error) {
+        // Fail silently on cache write error
+      }
     }
   }
 

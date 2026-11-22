@@ -21,6 +21,7 @@ vi.mock('../config/env_setup/env', async (importOriginal) => {
       STRIPE_WEBHOOK_SECRET: 'whsec_test',
       STRIPE_SUCCESS_URL: 'https://test.audiosass.com/success',
       STRIPE_CANCEL_URL: 'https://test.audiosass.com/cancel',
+      CACHE_ENABLED: true,
     },
   };
 });
