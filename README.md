@@ -88,6 +88,8 @@ The repository is structured as a **Modular Monolith** alongside submodules and 
 │   └── engagement-bg-svc/        # Redis-to-PostgreSQL Batch Engagement Flush Service
 ├── fga/                          # OpenFGA Authorization Model Spec (`model.fga`)
 ├── docs/                         # Module & Fetaure wise architectural & infra docs written in md files for explaining design choice and implementation details or easy ai agent onboarding (not API docs)
+├── observability.env             # Centralized telemetry, log-shipping & stdout log controls
+├── Makefile                      # Shortcuts for Docker Compose, dev server, tests & migrations
 └── docker-compose.yaml           # Infrastructure Services (PostgreSQL + Isolated Redis Instances)
 ```
 
@@ -126,11 +128,15 @@ npm install
 
 ### 3. Infrastructure Setup (Docker Compose)
 
-Spin up local PostgreSQL, Redis instances, and background services:
+Spin up local PostgreSQL, Redis instances, and background services (without Datadog by default):
 
 ```bash
-docker-compose up -d
+make up
+# Or with Datadog Agent enabled (observability profile):
+make up-obs
 ```
+
+Run `make help` to see all available shortcuts (`down`, `build`, `logs`, `ps`, `dev`, `test`, `migrate`).
 
 ### 4. Environment Configuration
 
@@ -139,6 +145,8 @@ Copy the example environment file and fill in your credentials (Auth0, Stripe, A
 ```bash
 cp .env.example .env
 ```
+
+To toggle Datadog APM telemetry, container log shipping, or local stdout logging (`LOG_ENABLED`, `LOG_LEVEL`, `LOG_FORMAT`) across the main API and all companion containers, edit [`observability.env`](observability.env).
 
 ### 5. Database Migration & Prisma Client Generation
 

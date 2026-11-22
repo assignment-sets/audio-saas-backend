@@ -16,6 +16,7 @@ This repository is a **scalable, multi-tenant Audio Streaming Backend Platform**
 - **Audio Transcoding Pipeline**: Direct-to-S3 presigned upload workflow paired with an isolated FFmpeg audio transcoding container ([`audio-processing-container`](audio-processing-container)).
 - **High-Throughput Batch Engagement**: Redis buffers stream/play counts and likes before batch flushing to PostgreSQL via the [`packages/engagement-bg-svc`](packages/engagement-bg-svc) service.
 - **Tiered & Metered Stripe Billing**: Subscription management (`FREE`, `LITE`, `PRO`) alongside pay-as-you-go API key consumer metered billing.
+- **Centralized Observability & Logging (`observability.env`)**: Single control file for `OBS_TELEMETRY_ENABLED`, `OBS_LOG_SHIPPING_ENABLED`, `LOG_ENABLED`, `LOG_LEVEL`, and `LOG_FORMAT` across the main API (Pino + `dd-trace`), both companion services (zero-dependency `logger.ts` wrappers + `dd-trace`), and `docker-compose.yaml` (`datadog-agent` is gated behind the `observability` Compose profile).
 
 ---
 
@@ -48,6 +49,8 @@ This repository is a **scalable, multi-tenant Audio Streaming Backend Platform**
 ├── docs/                         # Architectural & Infrastructure Docs (See docs/INDEX.md)
 │   └── INDEX.md                  # Comprehensive Documentation Sitemap
 ├── docker-compose.yaml           # Local Services (PostgreSQL + Isolated Redis Instances)
+├── observability.env             # Centralized telemetry, log-shipping & stdout log controls
+├── Makefile                      # Shortcuts for Docker Compose, dev server, tests & migrations
 ├── vitest.config.ts              # Unit & Integration Test Configuration
 └── package.json                  # Dependencies & Script Definitions
 ```
@@ -72,9 +75,15 @@ This repository is a **scalable, multi-tenant Audio Streaming Backend Platform**
 
 ## ⚡ Development & Execution Commands
 
-When building features, running tests, or inspecting the workspace, use these standard commands:
+When building features, running tests, or inspecting the workspace, use these standard commands (or the `Makefile` shortcuts via `make help`):
 
 ```bash
+# Infrastructure & Docker Compose shortcuts (Makefile)
+make up          # Start DB, Redis & companion services (no Datadog)
+make up-obs      # Start all services including datadog-agent (reads observability.env)
+make down        # Stop all containers
+make build       # Rebuild companion service images and start
+
 # Start main application in watch mode (tsx)
 npm run dev
 
@@ -115,6 +124,7 @@ When implementing modifications or writing new code in this codebase, adhere str
 - **Module Isolation**: Keep domain logic inside its respective module within [`src/modules/`](src/modules). Do not create tight direct cross-module couplings; leverage domain services or event queues where appropriate.
 - **Outbox Pattern for External Side-Effects**: Database writes that trigger external changes (e.g. OpenFGA tuple updates, S3 file deletions) MUST use the Transactional Outbox pattern via BullMQ ([`src/queues/`](src/queues)) rather than executing direct asynchronous calls inside HTTP handler transactions.
 - **Zod Schema Validation**: Request parameters, queries, and bodies must be validated using Zod schemas registered with `@asteasolutions/zod-to-openapi` to keep Swagger documentation (`/api-docs`) automatically in sync.
+- **Centralized Logging**: Use the Pino `logger` in `src/config/logging_setup/logger.ts` (main API) or the lightweight `logger.ts` wrappers in `packages/engagement-bg-svc/lib/logger.ts` and `audio-processing-container/src/lib/logger.ts` instead of raw `console.log`/`console.error` so `observability.env` controls apply uniformly.
 
 ### 2. Git Commit Standards (Commitlint Enforced)
 
