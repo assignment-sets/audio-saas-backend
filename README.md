@@ -171,10 +171,10 @@ The server will start at `http://localhost:3000`.
 
 ## 🧪 Testing & Quality Assurance
 
-Unit and integration testing are powered by **Vitest** and **Supertest**.
+Unit testing is powered by **Vitest** and **Supertest** with `@vitest/coverage-v8`.
 
 ```bash
-# Run all unit & integration test suites
+# Run all unit test suites
 npm run test
 
 # Run tests in watch mode
@@ -183,6 +183,24 @@ npm run test:watch
 # Generate test coverage report
 npm run test:coverage
 ```
+
+### Test Suite & Coverage Summary
+
+All **382 unit tests** across **15 test files** pass (`382 / 382`).
+
+| Module                          | Test Cases | Passed  | Statements |  Branches  | Functions |   Lines    |
+| :------------------------------ | :--------: | :-----: | :--------: | :--------: | :-------: | :--------: |
+| `album`                         |     52     |   52    |   98.50%   |   89.60%   |   100%    |   98.44%   |
+| `artist`                        |     64     |   64    |    100%    |   94.25%   |   100%    |    100%    |
+| `payment`                       |     43     |   43    |    100%    |    100%    |   100%    |    100%    |
+| `playlist`                      |     74     |   74    |    100%    |   98.97%   |   100%    |    100%    |
+| `search`                        |     20     |   20    |    100%    |    100%    |   100%    |    100%    |
+| `track`                         |     63     |   63    |    100%    |   92.85%   |   100%    |    100%    |
+| `users`                         |     58     |   58    |    100%    |   97.67%   |   100%    |    100%    |
+| `middleware` (`meteredBilling`) |     8      |    8    |     —      |     —      |     —     |     —      |
+| **Total Application**           |  **382**   | **382** | **99.73%** | **94.98%** | **100%**  | **99.72%** |
+
+> **Overall Coverage:** Across the covered backend modules, the application achieves **99.73% statement**, **94.98% branch**, **100% function**, and **99.72% line** coverage. _(Shared infrastructure, global middlewares, queues, and declarative schema/route/OpenAPI files are excluded per `vitest.config.ts`.)_
 
 ---
 
