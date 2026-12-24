@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "npx prisma generate && npx esbuild src/app.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js && mkdir -p public",
+  "buildCommand": "npx prisma generate && npx esbuild src/app.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js && mkdir -p public && printf 'User-agent: *\\nDisallow: /\\n' > public/robots.txt",
   "outputDirectory": "public",
   "rewrites": [
     {
