@@ -9,6 +9,7 @@ import albumRouter from './modules/album/album.routes';
 import playlistRouter from './modules/playlist/playlist.routes';
 import paymentRouter from './modules/payment/payment.routes';
 import searchRouter from './modules/search/search.routes';
+import recommendRouter from './modules/recommend/recommend.routes';
 import { logger } from './config/logging_setup/logger';
 import { errorHandler } from './middleware/errorHandling/errorHandler';
 import swaggerUi from 'swagger-ui-express';
@@ -53,6 +54,7 @@ app.use('/api/v1/album', albumRouter);
 app.use('/api/v1/playlist', playlistRouter);
 app.use('/api/v1/payment', paymentRouter);
 app.use('/api/v1/search', searchRouter);
+app.use('/api/v1/recommend', recommendRouter);
 
 // Health check
 app.get('/health', (req: Request, res: Response) => {
