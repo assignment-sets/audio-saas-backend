@@ -26,8 +26,8 @@ const validBaseEnv = {
   RATE_LIMIT_REDIS_PORT: '6381',
   CACHE_REDIS_HOST: 'localhost',
   CACHE_REDIS_PORT: '6382',
-  AWS_REGION: 'us-east-1',
-  S3_BUCKET_NAME: 'bucket',
+  APP_AWS_REGION: 'ap-south-1',
+  APP_S3_BUCKET_NAME: 'bucket',
   AUD_WEBHOOK_SECRET: 'webhook_secret',
 };
 
@@ -47,15 +47,79 @@ describe('envSchema CACHE_ENABLED', () => {
     expect(parsed.CACHE_ENABLED).toBe(false);
   });
 
-  it('allows SQS_TRANSCODE_QUEUE_URL to be unset or a valid URL', () => {
+  it('allows APP_SQS_TRANSCODE_QUEUE_URL to be unset or a valid URL', () => {
     expect(
-      envSchema.parse(validBaseEnv).SQS_TRANSCODE_QUEUE_URL,
+      envSchema.parse(validBaseEnv).APP_SQS_TRANSCODE_QUEUE_URL,
     ).toBeUndefined();
     const url = 'https://sqs.ap-south-1.amazonaws.com/123456789012/test-queue';
     expect(
-      envSchema.parse({ ...validBaseEnv, SQS_TRANSCODE_QUEUE_URL: url })
-        .SQS_TRANSCODE_QUEUE_URL,
+      envSchema.parse({ ...validBaseEnv, APP_SQS_TRANSCODE_QUEUE_URL: url })
+        .APP_SQS_TRANSCODE_QUEUE_URL,
     ).toBe(url);
+  });
+
+  it('requires APP_AWS_ACCESS_KEY_ID and APP_AWS_SECRET_ACCESS_KEY to be both set or both omitted', () => {
+    const omitted = envSchema.parse(validBaseEnv);
+    expect(omitted.APP_AWS_ACCESS_KEY_ID).toBeUndefined();
+    expect(omitted.APP_AWS_SECRET_ACCESS_KEY).toBeUndefined();
+
+    const whitespace = envSchema.parse({
+      ...validBaseEnv,
+      APP_AWS_ACCESS_KEY_ID: '   ',
+      APP_AWS_SECRET_ACCESS_KEY: '',
+    });
+    expect(whitespace.APP_AWS_ACCESS_KEY_ID).toBeUndefined();
+    expect(whitespace.APP_AWS_SECRET_ACCESS_KEY).toBeUndefined();
+
+    const both = envSchema.parse({
+      ...validBaseEnv,
+      APP_AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      APP_AWS_SECRET_ACCESS_KEY: 'secret-example',
+    });
+    expect(both.APP_AWS_ACCESS_KEY_ID).toBe('AKIAEXAMPLE');
+    expect(both.APP_AWS_SECRET_ACCESS_KEY).toBe('secret-example');
+
+    expect(() =>
+      envSchema.parse({
+        ...validBaseEnv,
+        APP_AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      }),
+    ).toThrow(/APP_AWS_ACCESS_KEY_ID/);
+
+    expect(() =>
+      envSchema.parse({
+        ...validBaseEnv,
+        APP_AWS_SECRET_ACCESS_KEY: 'secret-example',
+      }),
+    ).toThrow(/APP_AWS_SECRET_ACCESS_KEY/);
+  });
+
+  it('requires APP_AWS_ACCESS_KEY_ID and APP_AWS_SECRET_ACCESS_KEY in production', () => {
+    expect(() =>
+      envSchema.parse({
+        ...validBaseEnv,
+        NODE_ENV: 'production',
+      }),
+    ).toThrow(/required in production/);
+
+    const validProd = envSchema.parse({
+      ...validBaseEnv,
+      NODE_ENV: 'production',
+      APP_AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      APP_AWS_SECRET_ACCESS_KEY: 'secret-example',
+    });
+    expect(validProd.APP_AWS_ACCESS_KEY_ID).toBe('AKIAEXAMPLE');
+  });
+
+  it('rejects mismatched region between APP_AWS_REGION and APP_SQS_TRANSCODE_QUEUE_URL', () => {
+    expect(() =>
+      envSchema.parse({
+        ...validBaseEnv,
+        APP_AWS_REGION: 'us-east-1',
+        APP_SQS_TRANSCODE_QUEUE_URL:
+          'https://sqs.ap-south-1.amazonaws.com/123456789012/test-queue',
+      }),
+    ).toThrow(/must match APP_AWS_REGION/);
   });
 
   it('allows REDIS_URL to be unset, empty string, or a valid rediss:// URL', () => {

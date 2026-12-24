@@ -1,10 +1,10 @@
 output "s3_bucket_name" {
-  description = "S3 bucket name (set as S3_BUCKET_NAME in Vercel)"
+  description = "S3 bucket name (set as APP_S3_BUCKET_NAME in Vercel)"
   value       = aws_s3_bucket.media.bucket
 }
 
 output "transcode_queue_url" {
-  description = "SQS queue URL (set as SQS_TRANSCODE_QUEUE_URL in Vercel)"
+  description = "SQS queue URL (set as APP_SQS_TRANSCODE_QUEUE_URL in Vercel)"
   value       = aws_sqs_queue.transcode.url
 }
 
@@ -24,12 +24,12 @@ output "transcoder_lambda_name" {
 }
 
 output "vercel_aws_access_key_id" {
-  description = "IAM access key ID for Vercel backend (set as AWS_ACCESS_KEY_ID in Vercel)"
+  description = "IAM access key ID for Vercel backend (set as APP_AWS_ACCESS_KEY_ID in Vercel)"
   value       = aws_iam_access_key.vercel_backend.id
 }
 
 output "vercel_aws_secret_access_key" {
-  description = "IAM secret access key for Vercel backend (set as AWS_SECRET_ACCESS_KEY in Vercel)"
+  description = "IAM secret access key for Vercel backend (set as APP_AWS_SECRET_ACCESS_KEY in Vercel)"
   value       = aws_iam_access_key.vercel_backend.secret
   sensitive   = true
 }

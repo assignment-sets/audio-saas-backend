@@ -12,9 +12,9 @@ vi.mock('../config/env_setup/env', async (importOriginal) => {
       AUTH0_AUDIENCE: 'https://test.audiosass.com',
       AUTH0_DOMAIN: 'dev-eu86qy2rzdy3nf6d.us.auth0.com',
       AUTH0_TOKEN_SIGNING_ALGO: 'RS256',
-      AWS_REGION: 'us-east-1',
-      S3_BUCKET_NAME: 'test-bucket',
-      SQS_TRANSCODE_QUEUE_URL:
+      APP_AWS_REGION: 'us-east-1',
+      APP_S3_BUCKET_NAME: 'test-bucket',
+      APP_SQS_TRANSCODE_QUEUE_URL:
         'https://sqs.ap-south-1.amazonaws.com/000000000000/test-transcode-queue',
       AUTH0_INTERNAL_SYNC_SECRET: 'test-sync-secret',
       STRIPE_PRO_PRICE_ID: 'price_pro',
