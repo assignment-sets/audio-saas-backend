@@ -9,7 +9,7 @@
   "type": "module",
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch src/index.ts",
-    "build": "prisma generate && tsc && esbuild src/app.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js",
+    "build": "prisma generate && tsc && esbuild src/app.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/app.mjs",
     "postinstall": "prisma generate",
     "start": "cross-env NODE_ENV=production node dist/index.js",
     "migrate": "npx prisma migrate dev",
