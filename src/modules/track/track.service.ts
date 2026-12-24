@@ -445,14 +445,14 @@ export const generateAudioUploadUrl = async (
   }
 };
 
-export const processBatchPlays = async (
-  plays: {
-    userId?: string | null;
-    trackId: string;
-    durationPlayedSeconds: number;
-    playedAt?: string;
-  }[],
-): Promise<void> => {
+type PlayEvent = {
+  userId?: string | null;
+  trackId: string;
+  durationPlayedSeconds: number;
+  playedAt?: string;
+};
+
+export const processBatchPlays = async (plays: PlayEvent[]): Promise<void> => {
   if (plays.length === 0) return;
 
   const uniqueTrackIds = Array.from(new Set(plays.map((p) => p.trackId)));
@@ -494,6 +494,36 @@ export const processBatchPlays = async (
   await prisma.trackPlay.createMany({
     data: sanitizedPlays,
   });
+};
+
+export const flushQueuedTrackPlays = async (
+  batchSize = 1000,
+): Promise<{ processed: number }> => {
+  const rawPlays = await engagementRedis.lrange(
+    'engagement:track-plays',
+    0,
+    batchSize - 1,
+  );
+  if (rawPlays.length === 0) return { processed: 0 };
+
+  const plays: PlayEvent[] = [];
+  for (const raw of rawPlays) {
+    try {
+      const parsed = JSON.parse(raw) as PlayEvent;
+      if (parsed && typeof parsed.trackId === 'string') {
+        plays.push(parsed);
+      } else {
+        logger.warn({ raw }, 'Skipping malformed play event payload');
+      }
+    } catch {
+      logger.warn({ raw }, 'Skipping invalid JSON play event payload');
+    }
+  }
+
+  await processBatchPlays(plays);
+  await engagementRedis.ltrim('engagement:track-plays', rawPlays.length, -1);
+
+  return { processed: rawPlays.length };
 };
 
 export const getTracksByArtistDashboard = async (

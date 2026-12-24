@@ -122,6 +122,18 @@ export const handleBatchPlaysWebhook = async (req: Request, res: Response) => {
   return res.status(200).send('OK');
 };
 
+export const flushPlaysCron = async (req: Request, res: Response) => {
+  if (
+    !env.CRON_SECRET ||
+    req.headers.authorization !== `Bearer ${env.CRON_SECRET}`
+  ) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  const result = await trackService.flushQueuedTrackPlays();
+  return res.status(200).json(result);
+};
+
 export const getTracksByArtistDashboard = async (
   req: Request,
   res: Response,

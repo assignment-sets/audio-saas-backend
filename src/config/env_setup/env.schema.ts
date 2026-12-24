@@ -1,6 +1,9 @@
 // src/config/env_setup/env.schema.ts ~annotator~
 import { z } from 'zod';
 
+const emptyToUndefined = (v: unknown) =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['production', 'test', 'development']),
   PORT: z.coerce.number().int().positive(),
@@ -26,14 +29,27 @@ export const envSchema = z.object({
   AUTH0_INTERNAL_SYNC_SECRET: z.string(),
 
   // Redis
-  REDIS_HOST: z.string(),
-  REDIS_PORT: z.coerce.number().int().positive(),
-  ENGAGEMENT_REDIS_HOST: z.string(),
-  ENGAGEMENT_REDIS_PORT: z.coerce.number().int().positive(),
-  RATE_LIMIT_REDIS_HOST: z.string(),
-  RATE_LIMIT_REDIS_PORT: z.coerce.number().int().positive(),
-  CACHE_REDIS_HOST: z.string(),
-  CACHE_REDIS_PORT: z.coerce.number().int().positive(),
+  REDIS_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  REDIS_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+  REDIS_PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
+  ENGAGEMENT_REDIS_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+  ENGAGEMENT_REDIS_PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
+  RATE_LIMIT_REDIS_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+  RATE_LIMIT_REDIS_PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
+  CACHE_REDIS_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+  CACHE_REDIS_PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
   CACHE_ENABLED: z
     .string()
     .transform((val) => val.trim().toLowerCase() !== 'false')
@@ -49,6 +65,9 @@ export const envSchema = z.object({
 
   // Webhook secrets
   AUD_WEBHOOK_SECRET: z.string(),
+
+  // Cron secret
+  CRON_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
 
   // Stripe
   STRIPE_SECRET_KEY: z.string().optional(),

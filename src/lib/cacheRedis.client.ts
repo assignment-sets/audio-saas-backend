@@ -1,7 +1,9 @@
 import Redis from 'ioredis';
 import { env } from '../config/env_setup/env';
 
-export const cacheRedis = new Redis({
-  host: env.CACHE_REDIS_HOST,
-  port: env.CACHE_REDIS_PORT,
-});
+export const cacheRedis = env.REDIS_URL
+  ? new Redis(env.REDIS_URL)
+  : new Redis({
+      host: env.CACHE_REDIS_HOST,
+      port: env.CACHE_REDIS_PORT,
+    });

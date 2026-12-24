@@ -797,6 +797,100 @@ describe('TrackService Unit Tests', () => {
     });
   });
 
+  describe('flushQueuedTrackPlays', () => {
+    it('should return { processed: 0 } and skip ltrim when queue is empty', async () => {
+      vi.mocked(engagementRedis.lrange).mockResolvedValueOnce([]);
+
+      const result = await trackService.flushQueuedTrackPlays();
+
+      expect(engagementRedis.lrange).toHaveBeenCalledWith(
+        'engagement:track-plays',
+        0,
+        999,
+      );
+      expect(prisma.track.findMany).not.toHaveBeenCalled();
+      expect(prisma.trackPlay.createMany).not.toHaveBeenCalled();
+      expect(engagementRedis.ltrim).not.toHaveBeenCalled();
+      expect(result).toEqual({ processed: 0 });
+    });
+
+    it('should process queued plays via processBatchPlays and ltrim after success', async () => {
+      const rawPlays = [
+        JSON.stringify({
+          userId: 'user_1',
+          trackId: 'track_1',
+          durationPlayedSeconds: 120,
+          playedAt: '2026-01-01T00:00:00.000Z',
+        }),
+        JSON.stringify({
+          userId: null,
+          trackId: 'track_2',
+          durationPlayedSeconds: 45,
+          playedAt: '2026-01-01T00:01:00.000Z',
+        }),
+      ];
+      vi.mocked(engagementRedis.lrange).mockResolvedValueOnce(rawPlays);
+      vi.mocked(prisma.track.findMany).mockResolvedValueOnce([
+        { id: 'track_1' },
+        { id: 'track_2' },
+      ] as any);
+      vi.mocked(prisma.user.findMany).mockResolvedValueOnce([
+        { id: 'user_1' },
+      ] as any);
+      vi.mocked(prisma.trackPlay.createMany).mockResolvedValueOnce({} as any);
+      vi.mocked(engagementRedis.ltrim).mockResolvedValueOnce('OK');
+
+      const result = await trackService.flushQueuedTrackPlays(500);
+
+      expect(engagementRedis.lrange).toHaveBeenCalledWith(
+        'engagement:track-plays',
+        0,
+        499,
+      );
+      expect(prisma.trackPlay.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            userId: 'user_1',
+            trackId: 'track_1',
+            durationPlayedSeconds: 120,
+            playedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            userId: null,
+            trackId: 'track_2',
+            durationPlayedSeconds: 45,
+            playedAt: new Date('2026-01-01T00:01:00.000Z'),
+          },
+        ],
+      });
+      expect(engagementRedis.ltrim).toHaveBeenCalledWith(
+        'engagement:track-plays',
+        2,
+        -1,
+      );
+      expect(result).toEqual({ processed: 2 });
+    });
+
+    it('should not ltrim when processBatchPlays fails', async () => {
+      vi.mocked(engagementRedis.lrange).mockResolvedValueOnce([
+        JSON.stringify({
+          userId: 'user_1',
+          trackId: 'track_1',
+          durationPlayedSeconds: 60,
+          playedAt: '2026-01-01T00:00:00.000Z',
+        }),
+      ]);
+      vi.mocked(prisma.track.findMany).mockRejectedValueOnce(
+        new Error('DB write failed'),
+      );
+
+      await expect(trackService.flushQueuedTrackPlays()).rejects.toThrow(
+        'DB write failed',
+      );
+      expect(engagementRedis.ltrim).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getTracksByArtistDashboard', () => {
     it('should throw ForbiddenError if user cannot manage artist profile', async () => {
       vi.mocked(fgaClient.check).mockResolvedValueOnce({

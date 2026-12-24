@@ -57,4 +57,47 @@ describe('envSchema CACHE_ENABLED', () => {
         .SQS_TRANSCODE_QUEUE_URL,
     ).toBe(url);
   });
+
+  it('allows REDIS_URL to be unset, empty string, or a valid rediss:// URL', () => {
+    expect(envSchema.parse(validBaseEnv).REDIS_URL).toBeUndefined();
+    expect(
+      envSchema.parse({ ...validBaseEnv, REDIS_URL: '   ' }).REDIS_URL,
+    ).toBeUndefined();
+    const redisUrl = 'rediss://default:token@example.upstash.io:6379';
+    expect(
+      envSchema.parse({ ...validBaseEnv, REDIS_URL: redisUrl }).REDIS_URL,
+    ).toBe(redisUrl);
+  });
+
+  it('allows CRON_SECRET to be unset, empty string, or a valid string', () => {
+    expect(envSchema.parse(validBaseEnv).CRON_SECRET).toBeUndefined();
+    expect(
+      envSchema.parse({ ...validBaseEnv, CRON_SECRET: '  ' }).CRON_SECRET,
+    ).toBeUndefined();
+    expect(
+      envSchema.parse({ ...validBaseEnv, CRON_SECRET: 'my-cron-secret' })
+        .CRON_SECRET,
+    ).toBe('my-cron-secret');
+  });
+
+  it('allows split Redis host/port vars to be omitted when REDIS_URL is set', () => {
+    const {
+      REDIS_HOST,
+      REDIS_PORT,
+      ENGAGEMENT_REDIS_HOST,
+      ENGAGEMENT_REDIS_PORT,
+      RATE_LIMIT_REDIS_HOST,
+      RATE_LIMIT_REDIS_PORT,
+      CACHE_REDIS_HOST,
+      CACHE_REDIS_PORT,
+      ...withoutSplitRedis
+    } = validBaseEnv;
+    const redisUrl = 'rediss://default:token@example.upstash.io:6379';
+    const parsed = envSchema.parse({
+      ...withoutSplitRedis,
+      REDIS_URL: redisUrl,
+    });
+    expect(parsed.REDIS_URL).toBe(redisUrl);
+    expect(parsed.REDIS_HOST).toBeUndefined();
+  });
 });

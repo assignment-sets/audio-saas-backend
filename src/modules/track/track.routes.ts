@@ -58,6 +58,8 @@ router.post(
   catchAsync(trackController.handleBatchPlaysWebhook),
 );
 
+router.get('/cron/flush-plays', catchAsync(trackController.flushPlaysCron));
+
 // Record a play (Handles both public stats and user history)
 router.post(
   '/:id/play',

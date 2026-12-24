@@ -20,6 +20,7 @@ vi.mock('../config/env_setup/env', async (importOriginal) => {
       STRIPE_PRO_PRICE_ID: 'price_pro',
       STRIPE_LITE_PRICE_ID: 'price_lite',
       AUD_WEBHOOK_SECRET: 'test-webhook-secret',
+      CRON_SECRET: 'test-cron-secret',
       STRIPE_WEBHOOK_SECRET: 'whsec_test',
       STRIPE_SUCCESS_URL: 'https://test.audiosass.com/success',
       STRIPE_CANCEL_URL: 'https://test.audiosass.com/cancel',
@@ -117,7 +118,14 @@ vi.mock('../lib/cacheRedis.client', () => ({
 }));
 
 vi.mock('../lib/engagementRedis.client', () => ({
-  engagementRedis: { get: vi.fn(), set: vi.fn(), del: vi.fn(), rpush: vi.fn() },
+  engagementRedis: {
+    get: vi.fn(),
+    set: vi.fn(),
+    del: vi.fn(),
+    rpush: vi.fn(),
+    lrange: vi.fn(),
+    ltrim: vi.fn(),
+  },
 }));
 
 vi.mock('../lib/rateLimitRedis.client', () => ({
