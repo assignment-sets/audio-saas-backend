@@ -4,7 +4,7 @@ import * as userService from './user.service';
 import { UserTier } from './user.service';
 import { prisma } from '../../lib/prisma';
 import { management } from '../../lib/auth0.client';
-import { addUserJob } from '../../lib/queue.client';
+import { runUserCleanup } from '../../queues/workers/user.worker';
 import {
   NotFoundError,
   ForbiddenError,
@@ -13,7 +13,10 @@ import {
   PaymentRequiredError,
 } from '../../lib/errors';
 import { env } from '../../config/env_setup/env';
-import { JobName } from '../../queues/types';
+
+vi.mock('../../queues/workers/user.worker', () => ({
+  runUserCleanup: vi.fn(),
+}));
 
 describe('UserService Unit Tests', () => {
   beforeEach(() => {
@@ -363,6 +366,7 @@ describe('UserService Unit Tests', () => {
       await expect(userService.deleteUser('missing_id')).rejects.toThrow(
         NotFoundError,
       );
+      expect(runUserCleanup).not.toHaveBeenCalled();
     });
 
     it('should exit early if user is already soft-deleted', async () => {
@@ -373,15 +377,16 @@ describe('UserService Unit Tests', () => {
 
       expect(management.users.update).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(runUserCleanup).not.toHaveBeenCalled();
     });
 
-    it('should block user in Auth0, soft-delete in DB, and queue hard cleanup', async () => {
+    it('should block user in Auth0, soft-delete in DB, and run hard cleanup inline', async () => {
       const activeUser = { id: 'auth0|123', deletedAt: null } as any;
 
       vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(activeUser);
       vi.mocked(management.users.update).mockResolvedValueOnce({} as any);
       vi.mocked(prisma.user.update).mockResolvedValueOnce({} as any);
-      vi.mocked(addUserJob).mockResolvedValueOnce({} as any);
+      vi.mocked(runUserCleanup).mockResolvedValueOnce(undefined);
 
       await userService.deleteUser('auth0|123');
 
@@ -395,9 +400,7 @@ describe('UserService Unit Tests', () => {
           deletedAt: expect.any(Date),
         }),
       });
-      expect(addUserJob).toHaveBeenCalledWith(JobName.USER_CLEANUP, {
-        userId: 'auth0|123',
-      });
+      expect(runUserCleanup).toHaveBeenCalledWith('auth0|123');
     });
 
     it('should roll back Auth0 blocking if database soft-delete fails', async () => {
@@ -417,6 +420,7 @@ describe('UserService Unit Tests', () => {
       expect(management.users.update).toHaveBeenLastCalledWith('auth0|123', {
         blocked: false,
       });
+      expect(runUserCleanup).not.toHaveBeenCalled();
     });
 
     it('should throw InternalServerError if blocking in Auth0 fails', async () => {
@@ -431,7 +435,7 @@ describe('UserService Unit Tests', () => {
       );
 
       expect(prisma.user.update).not.toHaveBeenCalled();
-      expect(addUserJob).not.toHaveBeenCalled();
+      expect(runUserCleanup).not.toHaveBeenCalled();
     });
 
     it('should still throw InternalServerError if Auth0 unblock rollback fails', async () => {
@@ -448,22 +452,22 @@ describe('UserService Unit Tests', () => {
         InternalServerError,
       );
 
-      expect(addUserJob).not.toHaveBeenCalled();
+      expect(runUserCleanup).not.toHaveBeenCalled();
     });
 
-    it('should resolve cleanly even if queueing cleanup job fails', async () => {
+    it('should resolve cleanly even if inline cleanup fails', async () => {
       const activeUser = { id: 'auth0|123', deletedAt: null } as any;
       vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(activeUser);
       vi.mocked(management.users.update).mockResolvedValueOnce({} as any);
       vi.mocked(prisma.user.update).mockResolvedValueOnce({} as any);
-      vi.mocked(addUserJob).mockRejectedValueOnce(new Error('Redis down'));
+      vi.mocked(runUserCleanup).mockRejectedValueOnce(
+        new Error('Cleanup failed'),
+      );
 
       await expect(
         userService.deleteUser('auth0|123'),
       ).resolves.toBeUndefined();
-      expect(addUserJob).toHaveBeenCalledWith(JobName.USER_CLEANUP, {
-        userId: 'auth0|123',
-      });
+      expect(runUserCleanup).toHaveBeenCalledWith('auth0|123');
     });
   });
 

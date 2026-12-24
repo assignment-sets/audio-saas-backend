@@ -14,6 +14,8 @@ vi.mock('../config/env_setup/env', async (importOriginal) => {
       AUTH0_TOKEN_SIGNING_ALGO: 'RS256',
       AWS_REGION: 'us-east-1',
       S3_BUCKET_NAME: 'test-bucket',
+      SQS_TRANSCODE_QUEUE_URL:
+        'https://sqs.ap-south-1.amazonaws.com/000000000000/test-transcode-queue',
       AUTH0_INTERNAL_SYNC_SECRET: 'test-sync-secret',
       STRIPE_PRO_PRICE_ID: 'price_pro',
       STRIPE_LITE_PRICE_ID: 'price_lite',
@@ -123,12 +125,7 @@ vi.mock('../lib/rateLimitRedis.client', () => ({
 }));
 
 vi.mock('../lib/queue.client', () => ({
-  userQueue: { add: vi.fn().mockResolvedValue({ id: 'mock-id' }) },
-  trackQueue: { add: vi.fn().mockResolvedValue({ id: 'mock-id' }) },
-  artistQueue: { add: vi.fn().mockResolvedValue({ id: 'mock-id' }) },
-  addUserJob: vi.fn(),
-  addTrackJob: vi.fn(),
-  addArtistJob: vi.fn(),
+  sendTranscodeJob: vi.fn(),
 }));
 
 // Mock S3 client and request presigner globally using class syntax to preserve constructors
@@ -137,6 +134,15 @@ vi.mock('@aws-sdk/client-s3', () => ({
     send = vi.fn();
   },
   PutObjectCommand: class {},
+  ListObjectsV2Command: class {},
+  DeleteObjectsCommand: class {},
+}));
+
+vi.mock('@aws-sdk/client-sqs', () => ({
+  SQSClient: class {
+    send = vi.fn();
+  },
+  SendMessageCommand: class {},
 }));
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({

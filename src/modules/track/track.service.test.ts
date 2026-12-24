@@ -4,12 +4,16 @@ import { prisma } from '../../lib/prisma';
 import { fgaClient } from '../../lib/fga.client';
 import { cacheRedis } from '../../lib/cacheRedis.client';
 import { engagementRedis } from '../../lib/engagementRedis.client';
-import { addTrackJob } from '../../lib/queue.client';
+import { runTrackOutbox } from '../../queues/workers/track.worker';
 import { logger } from '../../config/logging_setup/logger';
 import { env } from '../../config/env_setup/env';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { NotFoundError, ForbiddenError } from '../../lib/errors';
 import { Prisma } from '@prisma/client';
+
+vi.mock('../../queues/workers/track.worker', () => ({
+  runTrackOutbox: vi.fn(),
+}));
 
 describe('TrackService Unit Tests', () => {
   beforeEach(() => {
@@ -330,7 +334,7 @@ describe('TrackService Unit Tests', () => {
         }),
       });
       expect(prisma.outbox.create).toHaveBeenCalled();
-      expect(addTrackJob).toHaveBeenCalled();
+      expect(runTrackOutbox).toHaveBeenCalled();
       expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
       expect(result).toEqual(mockTrack);
     });
@@ -344,7 +348,9 @@ describe('TrackService Unit Tests', () => {
       } as any);
       vi.mocked(prisma.track.create).mockResolvedValueOnce(mockTrack);
       vi.mocked(prisma.outbox.create).mockResolvedValueOnce(mockOutbox);
-      vi.mocked(addTrackJob).mockRejectedValueOnce(new Error('Queue offline'));
+      vi.mocked(runTrackOutbox).mockRejectedValueOnce(
+        new Error('Queue offline'),
+      );
       vi.mocked(prisma.artistProfile.findUnique).mockResolvedValueOnce(null);
 
       const result = await trackService.createTrack('user_1', {
@@ -626,7 +632,7 @@ describe('TrackService Unit Tests', () => {
       });
       expect(cacheRedis.del).toHaveBeenCalledWith('track:metadata:track_1');
       expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
-      expect(addTrackJob).toHaveBeenCalled();
+      expect(runTrackOutbox).toHaveBeenCalled();
     });
 
     it('should not throw when cache eviction or queue fails during deleteTrack', async () => {
@@ -639,7 +645,9 @@ describe('TrackService Unit Tests', () => {
       vi.mocked(prisma.track.update).mockResolvedValueOnce(mockTrack);
       vi.mocked(prisma.outbox.create).mockResolvedValueOnce(mockOutbox);
       vi.mocked(cacheRedis.del).mockRejectedValueOnce(new Error('Redis error'));
-      vi.mocked(addTrackJob).mockRejectedValueOnce(new Error('Queue offline'));
+      vi.mocked(runTrackOutbox).mockRejectedValueOnce(
+        new Error('Queue offline'),
+      );
 
       await expect(
         trackService.deleteTrack('user_1', 'track_1'),

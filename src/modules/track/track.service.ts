@@ -9,11 +9,10 @@ import { NotFoundError, ForbiddenError } from '../../lib/errors';
 import { fgaClient } from '../../lib/fga.client';
 import { OutboxStatus, Prisma, type Track } from '@prisma/client';
 import { OutboxIntentTypes } from '../../config/constants/constants';
-import { addTrackJob } from '../../lib/queue.client';
+import { runTrackOutbox } from '../../queues/workers/track.worker';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import crypto from 'crypto';
-import { JobName } from '../../queues/types';
 import { logger } from '../../config/logging_setup/logger';
 import { s3Client, BUCKET_NAME } from '../../lib/s3.client';
 import { engagementRedis } from '../../lib/engagementRedis.client';
@@ -199,7 +198,7 @@ export const createTrack = async (
   });
 
   try {
-    await addTrackJob(JobName.PROCESS_OUTBOX, { outboxId: outboxTask.id });
+    await runTrackOutbox(outboxTask.id);
   } catch (queueError: unknown) {
     // We don't throw here because the DB is already updated.
     // The reconciliation/sweeper will pick up the PENDING outbox row later.
@@ -331,9 +330,9 @@ export const deleteTrack = async (
     // Fail silently on cache eviction error
   }
 
-  // 2. TELL BULLMQ TO WAKE UP THE WORKER
+  // 2. Run outbox cleanup directly
   try {
-    await addTrackJob(JobName.PROCESS_OUTBOX, { outboxId: outboxTask.id });
+    await runTrackOutbox(outboxTask.id);
   } catch (error: unknown) {
     logger.error(
       { err: error, trackId, outboxId: outboxTask.id },

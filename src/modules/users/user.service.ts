@@ -17,8 +17,7 @@ import {
   PaymentRequiredError,
 } from '../../lib/errors';
 import { hasActiveMeteredSubscription } from '../../middleware/billing/meteredBilling.middleware';
-import { addUserJob } from '../../lib/queue.client';
-import { JobName } from '../../queues/types';
+import { runUserCleanup } from '../../queues/workers/user.worker';
 
 export enum UserTier {
   FREE = 'FREE',
@@ -177,9 +176,9 @@ export const deleteUser = async (id: string): Promise<void> => {
     throw new InternalServerError('Database soft-delete failed');
   }
 
-  // 3. Queue hard delete cleanup
-  await addUserJob(JobName.USER_CLEANUP, { userId: id }).catch((err) => {
-    logger.error({ err, userId: id }, 'Failed to queue cleanup job');
+  // 3. Run hard delete cleanup inline
+  await runUserCleanup(id).catch((err) => {
+    logger.error({ err, userId: id }, 'Failed to run user cleanup inline');
   });
 };
 

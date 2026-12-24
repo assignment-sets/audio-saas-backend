@@ -46,4 +46,15 @@ describe('envSchema CACHE_ENABLED', () => {
     const parsed = envSchema.parse({ ...validBaseEnv, CACHE_ENABLED: 'false' });
     expect(parsed.CACHE_ENABLED).toBe(false);
   });
+
+  it('allows SQS_TRANSCODE_QUEUE_URL to be unset or a valid URL', () => {
+    expect(
+      envSchema.parse(validBaseEnv).SQS_TRANSCODE_QUEUE_URL,
+    ).toBeUndefined();
+    const url = 'https://sqs.ap-south-1.amazonaws.com/123456789012/test-queue';
+    expect(
+      envSchema.parse({ ...validBaseEnv, SQS_TRANSCODE_QUEUE_URL: url })
+        .SQS_TRANSCODE_QUEUE_URL,
+    ).toBe(url);
+  });
 });

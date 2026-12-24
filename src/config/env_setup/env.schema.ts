@@ -39,9 +39,13 @@ export const envSchema = z.object({
     .transform((val) => val.trim().toLowerCase() !== 'false')
     .default(true),
 
-  // AWS / S3
+  // AWS / S3 / SQS
   AWS_REGION: z.string(),
   S3_BUCKET_NAME: z.string(),
+  SQS_TRANSCODE_QUEUE_URL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().url().optional(),
+  ),
 
   // Webhook secrets
   AUD_WEBHOOK_SECRET: z.string(),

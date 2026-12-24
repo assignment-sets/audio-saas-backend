@@ -17,8 +17,7 @@ import { cacheRedis } from '../../lib/cacheRedis.client';
 import { logger } from '../../config/logging_setup/logger';
 import { env } from '../../config/env_setup/env';
 import { fgaClient } from '../../lib/fga.client';
-import { addArtistJob } from '../../lib/queue.client';
-import { JobName } from '../../queues/types';
+import { runArtistOutbox } from '../../queues/workers/artist.worker';
 import { OutboxStatus, Prisma } from '@prisma/client';
 import { OutboxIntentTypes } from '../../config/constants/constants';
 
@@ -83,7 +82,7 @@ export const createProfile = async (
     });
 
     try {
-      await addArtistJob(JobName.PROCESS_OUTBOX, { outboxId: outboxTask.id });
+      await runArtistOutbox(outboxTask.id);
     } catch (queueError: unknown) {
       const msg =
         queueError instanceof Error ? queueError.message : String(queueError);
@@ -519,7 +518,7 @@ export const appointManager = async (
 
   // 7. Queue the Outbox task
   try {
-    await addArtistJob(JobName.PROCESS_OUTBOX, { outboxId: outboxTask.id });
+    await runArtistOutbox(outboxTask.id);
   } catch (queueError: unknown) {
     const msg =
       queueError instanceof Error ? queueError.message : String(queueError);
@@ -592,7 +591,7 @@ export const revokeManager = async (
 
   // 5. Queue the Outbox task
   try {
-    await addArtistJob(JobName.PROCESS_OUTBOX, { outboxId: outboxTask.id });
+    await runArtistOutbox(outboxTask.id);
   } catch (queueError: unknown) {
     const msg =
       queueError instanceof Error ? queueError.message : String(queueError);

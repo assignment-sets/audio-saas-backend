@@ -6,7 +6,11 @@ import { cacheRedis } from '../../lib/cacheRedis.client';
 import { env } from '../../config/env_setup/env';
 import { getUserTier, UserTier } from '../users/user.service';
 import { Prisma } from '@prisma/client';
-import { addArtistJob } from '../../lib/queue.client';
+import { runArtistOutbox } from '../../queues/workers/artist.worker';
+
+vi.mock('../../queues/workers/artist.worker', () => ({
+  runArtistOutbox: vi.fn(),
+}));
 import {
   NotFoundError,
   ForbiddenError,
@@ -65,9 +69,7 @@ describe('ArtistService Unit Tests', () => {
           status: 'PENDING',
         },
       });
-      expect(addArtistJob).toHaveBeenCalledWith('process-outbox', {
-        outboxId: 'outbox_1',
-      });
+      expect(runArtistOutbox).toHaveBeenCalledWith('outbox_1');
       expect(result).toEqual(mockProfile);
     });
 
@@ -81,7 +83,7 @@ describe('ArtistService Unit Tests', () => {
       vi.mocked(prisma.outbox.create).mockResolvedValueOnce({
         id: 'outbox_1',
       } as any);
-      vi.mocked(addArtistJob).mockRejectedValueOnce(new Error('Redis down'));
+      vi.mocked(runArtistOutbox).mockRejectedValueOnce(new Error('Redis down'));
 
       const result = await artistService.createProfile('user_1', {
         artistName: 'Naezy',
@@ -587,9 +589,7 @@ describe('ArtistService Unit Tests', () => {
           status: 'PENDING',
         },
       });
-      expect(addArtistJob).toHaveBeenCalledWith('process-outbox', {
-        outboxId: 'outbox_mgr_1',
-      });
+      expect(runArtistOutbox).toHaveBeenCalledWith('outbox_mgr_1');
 
       // Also verify queue failure does not reject
       vi.mocked(fgaClient.check).mockResolvedValueOnce({
@@ -607,7 +607,7 @@ describe('ArtistService Unit Tests', () => {
       vi.mocked(prisma.outbox.create).mockResolvedValueOnce({
         id: 'outbox_mgr_2',
       } as any);
-      vi.mocked(addArtistJob).mockRejectedValueOnce(new Error('Queue down'));
+      vi.mocked(runArtistOutbox).mockRejectedValueOnce(new Error('Queue down'));
 
       await expect(
         artistService.appointManager('user_owner', 'artist_1', 'm@example.com'),
@@ -962,9 +962,7 @@ describe('ArtistService Unit Tests', () => {
           }),
         }),
       );
-      expect(addArtistJob).toHaveBeenCalledWith('process-outbox', {
-        outboxId: 'outbox_1',
-      });
+      expect(runArtistOutbox).toHaveBeenCalledWith('outbox_1');
     });
 
     it('should throw NotFoundError if artist profile or manager relationship does not exist', async () => {
@@ -1006,7 +1004,7 @@ describe('ArtistService Unit Tests', () => {
       vi.mocked(prisma.outbox.create).mockResolvedValueOnce({
         id: 'outbox_1',
       } as any);
-      vi.mocked(addArtistJob).mockRejectedValueOnce(new Error('Queue down'));
+      vi.mocked(runArtistOutbox).mockRejectedValueOnce(new Error('Queue down'));
 
       await expect(
         artistService.revokeManager('user_owner', 'artist_1', 'user_manager'),

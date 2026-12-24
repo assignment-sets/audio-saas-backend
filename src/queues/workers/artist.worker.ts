@@ -1,20 +1,11 @@
-import { Worker, Job } from 'bullmq';
-import { JobName, type OutboxPayload } from '../types';
 import { prisma } from '../../lib/prisma';
 import { fgaClient } from '../../lib/fga.client';
-import { env } from '../../config/env_setup/env';
 import { logger } from '../../config/logging_setup/logger';
-import { QueueNames } from '../../config/constants/constants';
 import { OutboxIntentTypes } from '../../config/constants/constants';
 import { FgaPlatformNames } from '../../config/constants/constants';
 
 // Prisma enum import
 import { OutboxStatus, type Outbox } from '@prisma/client';
-
-const connection = {
-  host: env.REDIS_HOST,
-  port: env.REDIS_PORT,
-};
 
 const SUPPORTED_INTENTS = [
   OutboxIntentTypes.CREATE_ARTIST_PROFILE,
@@ -22,140 +13,108 @@ const SUPPORTED_INTENTS = [
   OutboxIntentTypes.REVOKE_ARTIST_MANAGER,
 ];
 
-export const initOutboxWorker = () => {
-  const worker = new Worker<OutboxPayload>(
-    QueueNames.ARTIST,
-    async (job: Job<OutboxPayload>) => {
-      // 1. Guard against wrong job queue types
-      if (job.name !== JobName.PROCESS_OUTBOX) return;
+export const runArtistOutbox = async (outboxId: string): Promise<void> => {
+  // 1. Fetch the "Ticket" from Postgres
+  const task = await prisma.outbox.findUnique({
+    where: { id: outboxId },
+  });
 
-      const { outboxId } = job.data;
+  // 2. Guard: Does it exist? Is it already done?
+  if (!task || task.status === OutboxStatus.COMPLETED) {
+    return;
+  }
 
-      // 2. Fetch the "Ticket" from Postgres
-      const task = await prisma.outbox.findUnique({
-        where: { id: outboxId },
-      });
+  // 3. Guard: Can THIS worker handle this intent?
+  if (!SUPPORTED_INTENTS.includes(task.type as OutboxIntentTypes)) {
+    logger.warn(
+      { outboxId, type: task.type },
+      'Worker cannot handle this intent type. Skipping.',
+    );
+    return;
+  }
 
-      // 3. Guard: Does it exist? Is it already done?
-      if (!task || task.status === OutboxStatus.COMPLETED) {
-        return;
-      }
-
-      // 4. Guard: Can THIS worker handle this intent? (Your crucial fix)
-      if (!SUPPORTED_INTENTS.includes(task.type as OutboxIntentTypes)) {
-        logger.warn(
-          { outboxId, type: task.type },
-          'Worker cannot handle this intent type. Skipping.',
-        );
-        return;
-      }
-
-      // 5. NOW we lock it into processing state
-      await prisma.outbox.update({
-        where: { id: outboxId },
-        data: {
-          status: OutboxStatus.PROCESSING,
-          attempts: { increment: 1 },
-        },
-      });
-
-      try {
-        // 6. Execute the specific logic
-        if (task.type === OutboxIntentTypes.CREATE_ARTIST_PROFILE) {
-          // Payload is typed as unknown in Prisma Json, so we cast it safely
-          const { userId, profileId } = task.payload as {
-            userId: string;
-            profileId: string;
-          };
-
-          await fgaClient.write({
-            writes: [
-              {
-                user: `user:${userId}`,
-                relation: 'owner',
-                object: `artist_profile:${profileId}`,
-              },
-              {
-                user: `platform:${FgaPlatformNames.MAIN_APP}`,
-                relation: 'platform_ref',
-                object: `artist_profile:${profileId}`,
-              },
-            ],
-          });
-        } else if (task.type === OutboxIntentTypes.APPOINT_ARTIST_MANAGER) {
-          const { artistId, userId } = task.payload as {
-            artistId: string;
-            userId: string;
-          };
-
-          await fgaClient.write({
-            writes: [
-              {
-                user: `user:${userId}`,
-                relation: 'manager',
-                object: `artist_profile:${artistId}`,
-              },
-            ],
-          });
-        } else if (task.type === OutboxIntentTypes.REVOKE_ARTIST_MANAGER) {
-          const { artistId, userId } = task.payload as {
-            artistId: string;
-            userId: string;
-          };
-
-          await fgaClient.write({
-            deletes: [
-              {
-                user: `user:${userId}`,
-                relation: 'manager',
-                object: `artist_profile:${artistId}`,
-              },
-            ],
-          });
-        }
-
-        // 7. Success - Mark as completed
-        await prisma.outbox.update({
-          where: { id: outboxId },
-          data: { status: OutboxStatus.COMPLETED },
-        });
-
-        logger.info(
-          { outboxId, type: task.type },
-          'Outbox task completed successfully',
-        );
-      } catch (error: any) {
-        // Check if BullMQ is out of retries (job.opts.attempts is max retries)
-        const maxAttempts = job.opts.attempts || 3;
-        const isFinalAttempt = job.attemptsMade >= maxAttempts - 1;
-
-        logger.error(
-          { err: error.message, outboxId, attempt: job.attemptsMade + 1 },
-          'Outbox task failed',
-        );
-
-        // 8. The Saga: Permanent Failure vs Temporary Failure
-        if (isFinalAttempt) {
-          await handlePermanentFailure(task);
-        } else {
-          // Just log the error and let BullMQ retry
-          await prisma.outbox.update({
-            where: { id: outboxId },
-            data: {
-              status: OutboxStatus.FAILED,
-              lastError: error.message,
-            },
-          });
-        }
-
-        // Throw error to ensure BullMQ knows it failed and applies backoff/retries
-        throw error;
-      }
+  // 4. NOW we lock it into processing state
+  await prisma.outbox.update({
+    where: { id: outboxId },
+    data: {
+      status: OutboxStatus.PROCESSING,
+      attempts: { increment: 1 },
     },
-    { connection, concurrency: 5 },
-  );
+  });
 
-  return worker;
+  try {
+    // 5. Execute the specific logic
+    if (task.type === OutboxIntentTypes.CREATE_ARTIST_PROFILE) {
+      // Payload is typed as unknown in Prisma Json, so we cast it safely
+      const { userId, profileId } = task.payload as {
+        userId: string;
+        profileId: string;
+      };
+
+      await fgaClient.write({
+        writes: [
+          {
+            user: `user:${userId}`,
+            relation: 'owner',
+            object: `artist_profile:${profileId}`,
+          },
+          {
+            user: `platform:${FgaPlatformNames.MAIN_APP}`,
+            relation: 'platform_ref',
+            object: `artist_profile:${profileId}`,
+          },
+        ],
+      });
+    } else if (task.type === OutboxIntentTypes.APPOINT_ARTIST_MANAGER) {
+      const { artistId, userId } = task.payload as {
+        artistId: string;
+        userId: string;
+      };
+
+      await fgaClient.write({
+        writes: [
+          {
+            user: `user:${userId}`,
+            relation: 'manager',
+            object: `artist_profile:${artistId}`,
+          },
+        ],
+      });
+    } else if (task.type === OutboxIntentTypes.REVOKE_ARTIST_MANAGER) {
+      const { artistId, userId } = task.payload as {
+        artistId: string;
+        userId: string;
+      };
+
+      await fgaClient.write({
+        deletes: [
+          {
+            user: `user:${userId}`,
+            relation: 'manager',
+            object: `artist_profile:${artistId}`,
+          },
+        ],
+      });
+    }
+
+    // 6. Success - Mark as completed
+    await prisma.outbox.update({
+      where: { id: outboxId },
+      data: { status: OutboxStatus.COMPLETED },
+    });
+
+    logger.info(
+      { outboxId, type: task.type },
+      'Outbox task completed successfully',
+    );
+  } catch (error: any) {
+    logger.error({ err: error.message, outboxId }, 'Outbox task failed');
+
+    // 7. Saga rollback directly on failure
+    await handlePermanentFailure(task);
+
+    throw error;
+  }
 };
 
 /**
