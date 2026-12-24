@@ -53,8 +53,5 @@ coverage/
 
 # Local TODOs
 TODO.md
-
-# Generated Vercel serverless bundle
-api/index.js
 .vercel
 .env*
