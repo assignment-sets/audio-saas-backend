@@ -1,0 +1,12 @@
+aws_region = "ap-south-1"
+bucket_name = "audiosass-media-prod-788125169240"
+
+frontend_origins = [
+  "http://localhost:5173",
+  "http://localhost:5000",
+  "https://YOUR_VERCEL_FRONTEND.vercel.app",
+]
+
+webhook_url    = "https://YOUR_VERCEL_BACKEND.vercel.app/api/v1/track/webhook/transcode"
+webhook_secret = "MATCH_YOUR_AUD_WEBHOOK_SECRET"
+image_tag      = "latest"
