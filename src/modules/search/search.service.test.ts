@@ -28,7 +28,7 @@ describe('SearchService Unit Tests', () => {
 
       const result = await searchService.searchAll('Naezy', null);
 
-      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:Naezy');
+      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:v2:Naezy');
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(prisma.trackLike.findMany).not.toHaveBeenCalled();
       expect(result.artists).toEqual(mockCachedResults.artists);
@@ -54,7 +54,7 @@ describe('SearchService Unit Tests', () => {
 
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
       expect(cacheRedis.set).toHaveBeenCalledWith(
-        'search:raw:Naezy',
+        'search:raw:v2:Naezy',
         JSON.stringify({
           artists: mockArtists,
           tracks: mockTracks,
@@ -117,12 +117,12 @@ describe('SearchService Unit Tests', () => {
 
       await searchService.searchAll('  ab  ', null);
 
-      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:ab');
+      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:v2:ab');
       const calls = vi.mocked(prisma.$queryRaw).mock.calls;
       expect(calls.length).toBe(4);
       expect(JSON.stringify(calls[0][0])).toContain('ILIKE');
       expect(cacheRedis.set).toHaveBeenCalledWith(
-        'search:raw:ab',
+        'search:raw:v2:ab',
         expect.any(String),
         'EX',
         300,
@@ -140,7 +140,7 @@ describe('SearchService Unit Tests', () => {
 
       await searchService.searchAll('   ', null);
 
-      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:');
+      expect(cacheRedis.get).toHaveBeenCalledWith('search:raw:v2:');
       const calls = vi.mocked(prisma.$queryRaw).mock.calls;
       expect(calls.length).toBe(4);
       expect(JSON.stringify(calls[0][0])).toContain('ILIKE');

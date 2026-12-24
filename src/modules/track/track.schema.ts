@@ -75,6 +75,9 @@ export type BatchPlaysWebhookInput = z.infer<typeof batchPlaysWebhookSchema>;
 import type { Track } from '@prisma/client';
 
 export type TrackWithEngagement = Track & {
+  artistName: string;
+  albumTitle: string | null;
+  coverArtUrl: string | null;
   isLiked: boolean;
 };
 

@@ -213,7 +213,14 @@ describe('ArtistService Unit Tests', () => {
 
       expect(result.id).toBe('artist_1');
       expect(result.tracks).toEqual([
-        { id: 't1', title: 'Track 1', isLiked: false },
+        {
+          id: 't1',
+          title: 'Track 1',
+          artistName: 'Naezy',
+          albumTitle: null,
+          coverArtUrl: null,
+          isLiked: false,
+        },
       ]);
       expect(prisma.trackLike.findMany).not.toHaveBeenCalled();
     });
@@ -224,8 +231,26 @@ describe('ArtistService Unit Tests', () => {
         artistName: 'Naezy',
         user: { isBlocked: false },
         tracks: [
-          { id: 't1', title: 'Track 1' },
-          { id: 't2', title: 'Track 2' },
+          {
+            id: 't1',
+            title: 'Track 1',
+            album: {
+              title: 'Maghreb',
+              coverArtUrl: 'https://example.com/maghreb.jpg',
+              status: 'PUBLISHED',
+              deletedAt: null,
+            },
+          },
+          {
+            id: 't2',
+            title: 'Track 2',
+            album: {
+              title: 'Hidden Draft',
+              coverArtUrl: 'https://example.com/draft.jpg',
+              status: 'DRAFT',
+              deletedAt: null,
+            },
+          },
         ],
       } as any;
       vi.mocked(cacheRedis.get).mockResolvedValueOnce(null);
@@ -238,9 +263,29 @@ describe('ArtistService Unit Tests', () => {
 
       const result = await artistService.getProfileByName('Naezy', 'user_1');
 
+      const expectedCached = {
+        ...dbProfile,
+        tracks: [
+          {
+            id: 't1',
+            title: 'Track 1',
+            artistName: 'Naezy',
+            albumTitle: 'Maghreb',
+            coverArtUrl: 'https://example.com/maghreb.jpg',
+          },
+          {
+            id: 't2',
+            title: 'Track 2',
+            artistName: 'Naezy',
+            albumTitle: null,
+            coverArtUrl: null,
+          },
+        ],
+      };
+
       expect(cacheRedis.set).toHaveBeenCalledWith(
-        'artist:profile:Naezy',
-        JSON.stringify(dbProfile),
+        'artist:profile:v2:Naezy',
+        JSON.stringify(expectedCached),
         'EX',
         86400,
       );
@@ -249,8 +294,22 @@ describe('ArtistService Unit Tests', () => {
         select: { trackId: true },
       });
       expect(result.tracks).toEqual([
-        { id: 't1', title: 'Track 1', isLiked: false },
-        { id: 't2', title: 'Track 2', isLiked: true },
+        {
+          id: 't1',
+          title: 'Track 1',
+          artistName: 'Naezy',
+          albumTitle: 'Maghreb',
+          coverArtUrl: 'https://example.com/maghreb.jpg',
+          isLiked: false,
+        },
+        {
+          id: 't2',
+          title: 'Track 2',
+          artistName: 'Naezy',
+          albumTitle: null,
+          coverArtUrl: null,
+          isLiked: true,
+        },
       ]);
     });
 
@@ -615,7 +674,7 @@ describe('ArtistService Unit Tests', () => {
         where: { id: 'artist_1' },
         data: { bio: 'updated bio' },
       });
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Naezy');
       expect(result.bio).toBe('updated bio');
     });
 
@@ -656,7 +715,7 @@ describe('ArtistService Unit Tests', () => {
         bio: 'updated bio',
       });
 
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Naezy');
     });
 
     it('should throw BadRequestError on duplicate artistName (P2002)', async () => {

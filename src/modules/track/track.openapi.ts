@@ -50,7 +50,10 @@ const TrackWithEngagementSchema = registry.register(
   z.object({
     id: z.string().uuid(),
     artistId: z.string().uuid(),
+    artistName: z.string(),
     albumId: z.string().uuid().nullable(),
+    albumTitle: z.string().nullable(),
+    coverArtUrl: z.string().url().nullable(),
     trackNumber: z.number().int().nullable(),
     title: z.string(),
     durationSeconds: z.number().int(),

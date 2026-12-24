@@ -106,7 +106,7 @@ export const getProfileByName = async (
   artistName: string,
   userId?: string,
 ): Promise<ArtistProfileWithRelations> => {
-  const cacheKey = `artist:profile:${artistName}`;
+  const cacheKey = `artist:profile:v2:${artistName}`;
   let rawProfile: any = null;
 
   if (env.CACHE_ENABLED) {
@@ -138,6 +138,16 @@ export const getProfileByName = async (
           where: {
             state: 'ready',
           },
+          include: {
+            album: {
+              select: {
+                title: true,
+                coverArtUrl: true,
+                status: true,
+                deletedAt: true,
+              },
+            },
+          },
           orderBy: [{ playCount: 'desc' }, { likeCount: 'desc' }],
           take: 5,
         },
@@ -159,7 +169,24 @@ export const getProfileByName = async (
       throw new NotFoundError('Artist not found');
     }
 
-    rawProfile = profile;
+    const mappedTracks = (profile.tracks ?? []).map((track: any) => {
+      const { album, ...rest } = track;
+      const visibleAlbum =
+        album && album.status === 'PUBLISHED' && album.deletedAt === null
+          ? album
+          : null;
+      return {
+        ...rest,
+        artistName: profile.artistName,
+        albumTitle: visibleAlbum?.title ?? null,
+        coverArtUrl: visibleAlbum?.coverArtUrl ?? null,
+      };
+    });
+
+    rawProfile = {
+      ...profile,
+      tracks: mappedTracks,
+    };
 
     if (env.CACHE_ENABLED) {
       try {
@@ -260,7 +287,7 @@ export const updateProfile = async (
     });
 
     try {
-      await cacheRedis.del(`artist:profile:${updated.artistName}`);
+      await cacheRedis.del(`artist:profile:v2:${updated.artistName}`);
     } catch (error) {
       // Fail silently on cache eviction error
     }

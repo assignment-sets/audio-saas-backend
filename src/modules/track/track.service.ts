@@ -20,6 +20,24 @@ import { engagementRedis } from '../../lib/engagementRedis.client';
 import { cacheRedis } from '../../lib/cacheRedis.client';
 import { env } from '../../config/env_setup/env';
 
+const mapTrackWithMetadata = (
+  track: any,
+  allowDraftAlbum: boolean,
+): TrackWithEngagement => {
+  const { likes, artist, album, ...rest } = track;
+  const isVisibleAlbum =
+    album &&
+    album.deletedAt === null &&
+    (allowDraftAlbum || album.status === 'PUBLISHED');
+  return {
+    ...rest,
+    artistName: artist?.artistName ?? '',
+    albumTitle: isVisibleAlbum ? (album.title ?? null) : null,
+    coverArtUrl: isVisibleAlbum ? (album.coverArtUrl ?? null) : null,
+    isLiked: likes ? likes.length > 0 : false,
+  };
+};
+
 export const getTracksByArtist = async (
   artistId: string,
   userId: string | null,
@@ -40,6 +58,15 @@ export const getTracksByArtist = async (
       state: 'ready', // Don't leak processing or failed tracks
     },
     include: {
+      artist: { select: { artistName: true } },
+      album: {
+        select: {
+          title: true,
+          coverArtUrl: true,
+          status: true,
+          deletedAt: true,
+        },
+      },
       likes: userId
         ? {
             where: { userId },
@@ -55,13 +82,7 @@ export const getTracksByArtist = async (
   const nextCursor =
     hasMore && data.length > 0 ? data[data.length - 1]!.id : null;
 
-  const tracks = data.map((track) => {
-    const { likes, ...rest } = track as any;
-    return {
-      ...rest,
-      isLiked: likes ? likes.length > 0 : false,
-    };
-  });
+  const tracks = data.map((track) => mapTrackWithMetadata(track, false));
 
   return {
     tracks,
@@ -482,7 +503,7 @@ export const getTracksByArtistDashboard = async (
   limit: number,
   cursor?: string,
 ): Promise<{
-  tracks: (Track & { isLiked: boolean })[];
+  tracks: TrackWithEngagement[];
   nextCursor: string | null;
   hasMore: boolean;
 }> => {
@@ -509,6 +530,15 @@ export const getTracksByArtistDashboard = async (
       state: { not: 'deleted' },
     },
     include: {
+      artist: { select: { artistName: true } },
+      album: {
+        select: {
+          title: true,
+          coverArtUrl: true,
+          status: true,
+          deletedAt: true,
+        },
+      },
       likes: {
         where: { userId },
         select: { userId: true },
@@ -522,13 +552,7 @@ export const getTracksByArtistDashboard = async (
   const nextCursor =
     hasMore && data.length > 0 ? data[data.length - 1]!.id : null;
 
-  const tracks = data.map((track) => {
-    const { likes, ...rest } = track as any;
-    return {
-      ...rest,
-      isLiked: likes ? likes.length > 0 : false,
-    };
-  });
+  const tracks = data.map((track) => mapTrackWithMetadata(track, true));
 
   return {
     tracks,
@@ -544,7 +568,7 @@ const invalidateArtistProfileCache = async (artistId: string) => {
       select: { artistName: true },
     });
     if (artist) {
-      await cacheRedis.del(`artist:profile:${artist.artistName}`);
+      await cacheRedis.del(`artist:profile:v2:${artist.artistName}`);
     }
   } catch (error) {
     // Fail silently on cache eviction error

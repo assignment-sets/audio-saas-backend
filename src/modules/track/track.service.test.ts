@@ -59,10 +59,56 @@ describe('TrackService Unit Tests', () => {
 
       expect(prisma.track.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: { likes: undefined },
+          include: expect.objectContaining({ likes: undefined }),
         }),
       );
       expect(result.tracks[0].isLiked).toBe(false);
+    });
+
+    it('should map artistName and hide draft/deleted album metadata on public artist tracks', async () => {
+      vi.mocked(prisma.track.findMany).mockResolvedValueOnce([
+        {
+          id: 't1',
+          title: 'Pub Track',
+          state: 'ready',
+          artist: { artistName: 'Artist A' },
+          album: {
+            title: 'Public Album',
+            coverArtUrl: 'https://example.com/pub.jpg',
+            status: 'PUBLISHED',
+            deletedAt: null,
+          },
+          likes: [],
+        },
+        {
+          id: 't2',
+          title: 'Draft Track',
+          state: 'ready',
+          artist: { artistName: 'Artist A' },
+          album: {
+            title: 'Draft Album',
+            coverArtUrl: 'https://example.com/draft.jpg',
+            status: 'DRAFT',
+            deletedAt: null,
+          },
+          likes: [],
+        },
+      ] as any);
+
+      const result = await trackService.getTracksByArtist('artist_1', null, 10);
+
+      expect(result.tracks[0]).toMatchObject({
+        artistName: 'Artist A',
+        albumTitle: 'Public Album',
+        coverArtUrl: 'https://example.com/pub.jpg',
+        isLiked: false,
+      });
+      expect(result.tracks[1]).toMatchObject({
+        artistName: 'Artist A',
+        albumTitle: null,
+        coverArtUrl: null,
+        isLiked: false,
+      });
     });
 
     it('should handle cursor pagination and return hasMore and nextCursor when more tracks exist', async () => {
@@ -285,7 +331,7 @@ describe('TrackService Unit Tests', () => {
       });
       expect(prisma.outbox.create).toHaveBeenCalled();
       expect(addTrackJob).toHaveBeenCalled();
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Artist A');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
       expect(result).toEqual(mockTrack);
     });
 
@@ -500,7 +546,7 @@ describe('TrackService Unit Tests', () => {
         data: { title: 'New Song A' },
       });
       expect(cacheRedis.del).toHaveBeenCalledWith('track:metadata:track_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Artist A');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
       expect(result).toEqual(mockTrack);
     });
 
@@ -543,7 +589,7 @@ describe('TrackService Unit Tests', () => {
       });
 
       expect(cacheRedis.del).toHaveBeenCalledWith('track:metadata:track_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Artist A');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
     });
   });
 
@@ -579,7 +625,7 @@ describe('TrackService Unit Tests', () => {
         data: { state: 'deleted' },
       });
       expect(cacheRedis.del).toHaveBeenCalledWith('track:metadata:track_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:Artist A');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:Artist A');
       expect(addTrackJob).toHaveBeenCalled();
     });
 
@@ -790,6 +836,57 @@ describe('TrackService Unit Tests', () => {
       expect(result.tracks[0].isLiked).toBe(true);
       expect(result.hasMore).toBe(true);
       expect(result.nextCursor).toBe('track_2');
+    });
+
+    it('should allow DRAFT album metadata on dashboard while hiding deleted albums', async () => {
+      vi.mocked(fgaClient.check).mockResolvedValueOnce({
+        allowed: true,
+      } as any);
+      vi.mocked(prisma.track.findMany).mockResolvedValueOnce([
+        {
+          id: 't1',
+          title: 'Draft Track',
+          state: 'processing',
+          artist: { artistName: 'Artist A' },
+          album: {
+            title: 'Draft Album',
+            coverArtUrl: 'https://example.com/draft.jpg',
+            status: 'DRAFT',
+            deletedAt: null,
+          },
+          likes: [],
+        },
+        {
+          id: 't2',
+          title: 'Deleted Album Track',
+          state: 'ready',
+          artist: { artistName: 'Artist A' },
+          album: {
+            title: 'Deleted Album',
+            coverArtUrl: 'https://example.com/del.jpg',
+            status: 'PUBLISHED',
+            deletedAt: new Date('2026-01-01T00:00:00Z'),
+          },
+          likes: [],
+        },
+      ] as any);
+
+      const result = await trackService.getTracksByArtistDashboard(
+        'user_1',
+        'artist_1',
+        10,
+      );
+
+      expect(result.tracks[0]).toMatchObject({
+        artistName: 'Artist A',
+        albumTitle: 'Draft Album',
+        coverArtUrl: 'https://example.com/draft.jpg',
+      });
+      expect(result.tracks[1]).toMatchObject({
+        artistName: 'Artist A',
+        albumTitle: null,
+        coverArtUrl: null,
+      });
     });
   });
 });

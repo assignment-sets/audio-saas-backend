@@ -572,7 +572,7 @@ const invalidateAlbumCache = async (albumId: string, artistId?: string) => {
         select: { artistName: true },
       });
       if (artist) {
-        await cacheRedis.del(`artist:profile:${artist.artistName}`);
+        await cacheRedis.del(`artist:profile:v2:${artist.artistName}`);
       }
     }
   } catch (error) {

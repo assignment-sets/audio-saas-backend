@@ -299,12 +299,117 @@ describe('PlaylistService Unit Tests', () => {
         id: 'track_1',
         title: 'Song 1',
         state: 'ready',
+        artistName: '',
+        albumTitle: null,
+        coverArtUrl: null,
         position: 1,
         addedAt,
         isLiked: true,
       });
       expect(result.tracks[0]).not.toHaveProperty('likes');
       expect(result.tracks[1].isLiked).toBe(false);
+    });
+
+    it('should include artistName and only expose PUBLISHED non-deleted album metadata', async () => {
+      const addedAt = new Date('2026-01-01T00:00:00Z');
+      const mockPlaylist = {
+        id: 'playlist_1',
+        name: 'Mixed List',
+        isPublic: true,
+        userId: 'user_2',
+        tracks: [
+          {
+            position: 1,
+            addedAt,
+            track: {
+              id: 't_pub',
+              title: 'Published',
+              state: 'ready',
+              artist: { artistName: 'Talha Anjum' },
+              album: {
+                title: 'Open Letter',
+                coverArtUrl: 'https://example.com/cover.jpg',
+                status: 'PUBLISHED',
+                deletedAt: null,
+              },
+              likes: [],
+            },
+          },
+          {
+            position: 2,
+            addedAt,
+            track: {
+              id: 't_draft',
+              title: 'Draft Album Track',
+              state: 'ready',
+              artist: { artistName: 'Talha Anjum' },
+              album: {
+                title: 'Secret Draft',
+                coverArtUrl: 'https://example.com/draft.jpg',
+                status: 'DRAFT',
+                deletedAt: null,
+              },
+              likes: [],
+            },
+          },
+          {
+            position: 3,
+            addedAt,
+            track: {
+              id: 't_del',
+              title: 'Deleted Album Track',
+              state: 'ready',
+              artist: { artistName: 'Talha Anjum' },
+              album: {
+                title: 'Gone Album',
+                coverArtUrl: 'https://example.com/gone.jpg',
+                status: 'PUBLISHED',
+                deletedAt: new Date('2026-01-02T00:00:00Z'),
+              },
+              likes: [],
+            },
+          },
+          {
+            position: 4,
+            addedAt,
+            track: {
+              id: 't_solo',
+              title: 'Standalone',
+              state: 'ready',
+              artist: { artistName: 'Bellamy' },
+              album: null,
+              likes: [],
+            },
+          },
+        ],
+      } as any;
+
+      vi.mocked(prisma.playlist.findUnique).mockResolvedValueOnce(mockPlaylist);
+
+      const result = await playlistService.getPlaylistById(null, 'playlist_1');
+
+      expect(result.tracks[0]).toMatchObject({
+        artistName: 'Talha Anjum',
+        albumTitle: 'Open Letter',
+        coverArtUrl: 'https://example.com/cover.jpg',
+      });
+      expect(result.tracks[0]).not.toHaveProperty('artist');
+      expect(result.tracks[0]).not.toHaveProperty('album');
+      expect(result.tracks[1]).toMatchObject({
+        artistName: 'Talha Anjum',
+        albumTitle: null,
+        coverArtUrl: null,
+      });
+      expect(result.tracks[2]).toMatchObject({
+        artistName: 'Talha Anjum',
+        albumTitle: null,
+        coverArtUrl: null,
+      });
+      expect(result.tracks[3]).toMatchObject({
+        artistName: 'Bellamy',
+        albumTitle: null,
+        coverArtUrl: null,
+      });
     });
 
     it('should return public playlist for guest (null userId) with isLiked false', async () => {

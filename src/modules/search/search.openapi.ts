@@ -31,6 +31,8 @@ const SearchResultsResponseSchema = registry.register(
         playCount: z.number().int(),
         likeCount: z.number().int(),
         artistName: z.string(),
+        albumTitle: z.string().nullable(),
+        coverArtUrl: z.string().url().nullable(),
         isLiked: z.boolean(),
       }),
     ),

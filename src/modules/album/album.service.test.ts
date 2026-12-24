@@ -408,7 +408,7 @@ describe('AlbumService Unit Tests', () => {
         },
       });
       expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:naezy');
       expect(result).toEqual(updatedAlbum);
     });
 
@@ -442,7 +442,7 @@ describe('AlbumService Unit Tests', () => {
       });
 
       expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:naezy');
     });
   });
 
@@ -671,7 +671,7 @@ describe('AlbumService Unit Tests', () => {
       const minRes = await albumService.publishAlbum('user_1', 'album_1');
       expect(minRes.status).toBe('PUBLISHED');
       expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:naezy');
 
       // Upper boundary: 30 tracks * 300s = 9000s
       const maxTracks = Array.from({ length: 30 }, (_, i) => ({
@@ -722,7 +722,7 @@ describe('AlbumService Unit Tests', () => {
         ],
       });
       expect(cacheRedis.del).toHaveBeenCalledWith('album:metadata:album_1');
-      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:naezy');
+      expect(cacheRedis.del).toHaveBeenCalledWith('artist:profile:v2:naezy');
     });
 
     it('should throw NotFoundError if album does not exist', async () => {

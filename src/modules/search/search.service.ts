@@ -16,7 +16,7 @@ export const searchAll = async (
   const cleanQuery = query.trim();
   const isShortQuery = cleanQuery.length < 3;
 
-  const cacheKey = `search:raw:${cleanQuery}`;
+  const cacheKey = `search:raw:v2:${cleanQuery}`;
   let rawResults: SearchResults | null = null;
 
   if (env.CACHE_ENABLED) {
@@ -51,9 +51,12 @@ export const searchAll = async (
       `,
           prisma.$queryRaw<any[]>`
         SELECT t.id, t.artist_id AS "artistId", t.album_id AS "albumId", t.title, t.duration_seconds AS "durationSeconds", t.audio_url AS "audioUrl", t.state, t.created_at AS "createdAt", t.play_count AS "playCount", t.like_count AS "likeCount",
-               ap.artist_name AS "artistName"
+               ap.artist_name AS "artistName",
+               a.cover_art_url AS "coverArtUrl",
+               a.title AS "albumTitle"
         FROM tracks t
         JOIN artist_profiles ap ON t.artist_id = ap.id
+        LEFT JOIN albums a ON t.album_id = a.id AND a.status = 'PUBLISHED' AND a.deleted_at IS NULL
         WHERE t.title ILIKE ${ilikePattern} AND t.state = 'ready'
         ORDER BY position(lower(${cleanQuery}) in lower(t.title)) ASC, length(t.title) ASC, t.play_count DESC, t.like_count DESC
         LIMIT 5;
@@ -97,9 +100,12 @@ export const searchAll = async (
           prisma.$queryRaw<any[]>`
         SELECT t.id, t.artist_id AS "artistId", t.album_id AS "albumId", t.title, t.duration_seconds AS "durationSeconds", t.audio_url AS "audioUrl", t.state, t.created_at AS "createdAt", t.play_count AS "playCount", t.like_count AS "likeCount",
                ap.artist_name AS "artistName",
+               a.cover_art_url AS "coverArtUrl",
+               a.title AS "albumTitle",
                similarity(t.title, ${cleanQuery}) AS similarity
         FROM tracks t
         JOIN artist_profiles ap ON t.artist_id = ap.id
+        LEFT JOIN albums a ON t.album_id = a.id AND a.status = 'PUBLISHED' AND a.deleted_at IS NULL
         WHERE t.title % ${cleanQuery} AND t.state = 'ready'
         ORDER BY similarity DESC, t.play_count DESC, t.like_count DESC
         LIMIT 5;

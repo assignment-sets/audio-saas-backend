@@ -103,6 +103,15 @@ export const getPlaylistById = async (
         include: {
           track: {
             include: {
+              artist: { select: { artistName: true } },
+              album: {
+                select: {
+                  title: true,
+                  coverArtUrl: true,
+                  status: true,
+                  deletedAt: true,
+                },
+              },
               likes: userId
                 ? {
                     where: { userId },
@@ -142,9 +151,16 @@ export const getPlaylistById = async (
     .filter((pt) => pt.track.state === 'ready')
     .map((pt) => {
       const track = pt.track;
-      const { likes, ...rest } = track as any;
+      const { likes, artist, album, ...rest } = track as any;
+      const visibleAlbum =
+        album && album.status === 'PUBLISHED' && album.deletedAt === null
+          ? album
+          : null;
       return {
         ...rest,
+        artistName: artist?.artistName ?? '',
+        albumTitle: visibleAlbum?.title ?? null,
+        coverArtUrl: visibleAlbum?.coverArtUrl ?? null,
         position: pt.position,
         addedAt: pt.addedAt,
         isLiked: likes ? likes.length > 0 : false,

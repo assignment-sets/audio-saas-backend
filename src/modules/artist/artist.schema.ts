@@ -35,7 +35,14 @@ export interface ArtistProfileWithRelations extends ArtistProfile {
     isBlocked: boolean;
   } | null;
   albums: Album[];
-  tracks: Array<Track & { isLiked: boolean }>;
+  tracks: Array<
+    Track & {
+      artistName: string;
+      albumTitle: string | null;
+      coverArtUrl: string | null;
+      isLiked: boolean;
+    }
+  >;
   _count: {
     followers: number;
     tracks: number;
