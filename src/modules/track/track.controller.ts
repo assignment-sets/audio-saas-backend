@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import * as trackService from './track.service';
 import type { User } from '@prisma/client';
 import { env } from '../../config/env_setup/env';
+import { logger } from '../../config/logging_setup/logger';
 import type {
   GetTracksByArtistQuery,
   GetTracksDashboardQuery,
@@ -93,6 +94,10 @@ export const generateUploadUrl = async (req: Request, res: Response) => {
 export const handleTranscodeWebhook = async (req: Request, res: Response) => {
   const secret = req.headers['x-webhook-secret'];
   if (!secret || secret !== env.AUD_WEBHOOK_SECRET) {
+    logger.warn(
+      { hasSecret: Boolean(secret), trackId: req.body?.trackId },
+      'Rejected transcode webhook: invalid or missing secret',
+    );
     return res.status(401).json({ error: 'Unauthorized webhook' });
   }
 
