@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "regions": ["sin1"],
   "buildCommand": "npx prisma generate && npx esbuild src/app.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/app.mjs && mkdir -p public && printf 'User-agent: *\\nDisallow: /\\n' > public/robots.txt",
   "outputDirectory": "public",
   "rewrites": [

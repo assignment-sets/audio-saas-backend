@@ -7,7 +7,12 @@ import { softDeleteExtension } from './prisma.extension';
 
 const connectionString = `${env.DATABASE_URL}`;
 
-const pool = new pg.Pool({ connectionString });
+const pool = new pg.Pool({
+  connectionString,
+  max: 5,
+  connectionTimeoutMillis: 15_000,
+  idleTimeoutMillis: 30_000,
+});
 const adapter = new PrismaPg(pool);
 
 const globalForPrisma = global as unknown as {
@@ -15,9 +20,14 @@ const globalForPrisma = global as unknown as {
 };
 
 function createPrismaClient() {
-  return new PrismaClient({ adapter }).$extends(softDeleteExtension);
+  return new PrismaClient({
+    adapter,
+    transactionOptions: {
+      maxWait: 10_000,
+      timeout: 15_000,
+    },
+  }).$extends(softDeleteExtension);
 }
 
 export const prisma = globalForPrisma.prisma || createPrismaClient();
-
-if (env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;
